@@ -1,0 +1,132 @@
+name: Build Android APK & iOS IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Capacitor root web bundle & sync Android
+        run: |
+          npm run build:native
+          npx cap sync android
+
+      - name: Grant execute permission to Gradle wrapper
+        run: chmod +x android/gradlew
+
+      - name: Build installable Android APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Stage kat-studio-android.apk
+        run: |
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/kat-studio-android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kat-studio-android-apk
+          path: release-artifacts/kat-studio-android.apk
+
+  build-ios-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Capacitor root web bundle & sync iOS
+        run: |
+          npm run build:native
+          npx cap sync ios
+
+      - name: Build unsigned iOS App bundle
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ios/build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package kat-studio-ios-unsigned.ipa
+        run: |
+          mkdir -p release-artifacts Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry release-artifacts/kat-studio-ios-unsigned.ipa Payload
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kat-studio-ios-ipa
+          path: release-artifacts/kat-studio-ios-unsigned.ipa
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-android-apk, build-ios-ipa]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: kat-studio-android-apk
+          path: dist-release
+
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: kat-studio-ios-ipa
+          path: dist-release
+
+      - name: Create or update latest-mobile GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-mobile
+          name: "Kat's Studio — Android APK & iOS IPA"
+          make_latest: true
+          body: |
+            Downloadable mobile packages for **Kat's Studio**:
+            - **Android (`.apk`):** Download `kat-studio-android.apk` and open it on your Android phone or tablet to install.
+            - **iPhone & iPad (`.ipa`):** `kat-studio-ios-unsigned.ipa` is an unsigned iOS package for sideloading (AltStore / Sideloadly / Xcode). For permanent no-PC installation on iPhone & iPad, open [Kat's Studio in Safari](https://cuetolanderjohn-maker.github.io/kat-lesson-studio/) and tap **Share -> Add to Home Screen**.
+          files: |
+            dist-release/kat-studio-android.apk
+            dist-release/kat-studio-ios-unsigned.ipa
