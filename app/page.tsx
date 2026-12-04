@@ -19,15 +19,7 @@ import type {
   ImageInput,
   AIProvider,
 } from "@/lib/types";
-import {
-  defaultTeacherProfile,
-  sampleMatatagPlan,
-  sampleKinder2FilipinoPlan,
-  sampleLccpPlan,
-  sampleK2MathPlan,
-  sampleK2SciencePlan,
-  sampleK2RvePlan,
-} from "@/lib/sampleData";
+import { defaultTeacherProfile } from "@/lib/sampleData";
 import { generatePlanFromExtractedText } from "@/lib/freeLessonPlanner";
 import { generateLessonPlanUniversal } from "@/lib/universalAiScanner";
 import {
@@ -48,8 +40,6 @@ import {
   BookOpen,
   User,
   FolderHeart,
-  ChevronRight,
-  ChevronDown,
   ChevronLeft,
 } from "lucide-react";
 
@@ -80,7 +70,6 @@ export default function HomePage() {
   const [showSplash, setShowSplash] = useState(true);
   const [viewMode, setViewMode] = useState<"welcome" | "studio">("welcome");
   const [activeTab, setActiveTab] = useState<AppTab>("studio");
-  const [showSampleMenu, setShowSampleMenu] = useState(false);
 
   // Profile & history state
   const [profile, setProfile] = useState<TeacherProfile>(defaultTeacherProfile);
@@ -577,88 +566,6 @@ export default function HomePage() {
     }
   };
 
-  const handleLoadSample = async (
-    type:
-      | "g1_filipino"
-      | "k2_filipino"
-      | "k2_language"
-      | "k2_math"
-      | "k2_science"
-      | "k2_rve"
-  ) => {
-    setShowSampleMenu(false);
-    let selectedSample: LessonPlan;
-    switch (type) {
-      case "g1_filipino":
-        setGradeLevel("grade1");
-        setSubject("filipino");
-        selectedSample = sampleMatatagPlan;
-        break;
-      case "k2_filipino":
-        setGradeLevel("kinder2");
-        setSubject("filipino");
-        selectedSample = sampleKinder2FilipinoPlan;
-        break;
-      case "k2_math":
-        setGradeLevel("kinder2");
-        setSubject("math");
-        selectedSample = sampleK2MathPlan;
-        break;
-      case "k2_science":
-        setGradeLevel("kinder2");
-        setSubject("science");
-        selectedSample = sampleK2SciencePlan;
-        break;
-      case "k2_rve":
-        setGradeLevel("kinder2");
-        setSubject("rve");
-        selectedSample = sampleK2RvePlan;
-        break;
-      case "k2_language":
-      default:
-        setGradeLevel("kinder2");
-        setSubject("language");
-        selectedSample = sampleLccpPlan;
-        break;
-    }
-
-    setErrorMessage(null);
-    setScanWarning(null);
-    setCurrentPlan(selectedSample);
-    setActiveTab("plan");
-    setIsGenerating(true);
-    setProgressStatus("Opening sample lesson...");
-    const blinkCtx = extractBlinkshotLessonContext(selectedSample);
-    try {
-      const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
-        selectedSample,
-        profile.geminiApiKey
-      );
-      const illustrationUrl = await generateUniqueLessonIllustration(
-        selectedSample,
-        undefined,
-        {
-          forceNewGeneration: false,
-          geminiApiKey: profile.geminiApiKey,
-          customPrompt: blinkPrompt,
-          isManualPromptEdit: true,
-        }
-      );
-      setCurrentPlan({
-        ...selectedSample,
-        blinkshotPrompt: blinkPrompt,
-        illustrationCaption: blinkCtx.caption,
-        generatedIllustrationUrl: illustrationUrl || undefined,
-      });
-    } catch {
-      setCurrentPlan(selectedSample);
-    } finally {
-      setIsGenerating(false);
-      setProgressStatus("");
-      setActiveTab("plan");
-    }
-  };
-
   if (viewMode === "welcome") {
     return (
       <>
@@ -684,7 +591,7 @@ export default function HomePage() {
         {activeTab === "studio" && (
           <div className="max-w-xl mx-auto px-4 pt-3 pb-6 space-y-5">
             {/* Editorial App Greeting */}
-            <div className="flex items-center justify-between gap-3 relative">
+            <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <button
                   type="button"
@@ -703,40 +610,6 @@ export default function HomePage() {
                   </h1>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowSampleMenu(!showSampleMenu)}
-                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs font-semibold bg-butter-100 hover:bg-butter-200 border border-borderMuted text-espresso-900 min-h-[38px] shrink-0"
-              >
-                <span>Samples</span>
-                <ChevronDown className="w-3.5 h-3.5" />
-              </button>
-
-              {showSampleMenu && (
-                <div className="absolute right-0 top-12 z-30 w-48 rounded-2xl bg-surface border border-borderMuted shadow-xl p-1.5 space-y-1">
-                  {(
-                    [
-                      { id: "g1_filipino", label: "Grade 1 Filipino" },
-                      { id: "k2_filipino", label: "Kinder 2 Filipino" },
-                      { id: "k2_language", label: "Kinder 2 Language" },
-                      { id: "k2_science", label: "Kinder 2 Science" },
-                      { id: "k2_math", label: "Kinder 2 Math" },
-                      { id: "k2_rve", label: "Kinder 2 RVE" },
-                    ] as const
-                  ).map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => handleLoadSample(s.id)}
-                      disabled={busy}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100"
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
 
             {/* Tactile Scanner Card or Text Notes Card */}
@@ -835,13 +708,13 @@ export default function HomePage() {
               )}
             </button>
 
-            {/* Recent Lessons Shelf (Feels alive like a real mobile app) */}
-            <div className="space-y-2.5 pt-2">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="font-display text-sm font-semibold text-espresso-900">
-                  {historyItems.length > 0 ? "Recent Plans" : "Starter Templates"}
-                </h3>
-                {historyItems.length > 0 && (
+            {/* Recent Plans Shelf (only shown once Kat has saved plans) */}
+            {historyItems.length > 0 && (
+              <div className="space-y-2.5 pt-2">
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="font-display text-sm font-semibold text-espresso-900">
+                    Recent Plans
+                  </h3>
                   <button
                     type="button"
                     onClick={() => setActiveTab("library")}
@@ -849,10 +722,8 @@ export default function HomePage() {
                   >
                     See all
                   </button>
-                )}
-              </div>
+                </div>
 
-              {historyItems.length > 0 ? (
                 <div className="flex gap-2.5 overflow-x-auto pb-1">
                   {historyItems.slice(0, 5).map((item) => (
                     <button
@@ -876,43 +747,8 @@ export default function HomePage() {
                     </button>
                   ))}
                 </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => handleLoadSample("g1_filipino")}
-                    disabled={busy}
-                    className="p-3.5 rounded-2xl bg-surface border border-borderMuted text-left flex items-center justify-between gap-2 hover:bg-butter-50"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-espresso-900 truncate">
-                        G1 Filipino
-                      </p>
-                      <p className="text-[11px] text-espresso-600 truncate">
-                        MATATAG sample
-                      </p>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-espresso-500 shrink-0" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleLoadSample("k2_language")}
-                    disabled={busy}
-                    className="p-3.5 rounded-2xl bg-surface border border-borderMuted text-left flex items-center justify-between gap-2 hover:bg-butter-50"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-espresso-900 truncate">
-                        K2 Language
-                      </p>
-                      <p className="text-[11px] text-espresso-600 truncate">
-                        LCCP sample
-                      </p>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-espresso-500 shrink-0" />
-                  </button>
-                </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -952,23 +788,16 @@ export default function HomePage() {
                     No lesson plan opened yet
                   </h2>
                   <p className="text-xs text-espresso-600 max-w-xs mx-auto leading-relaxed">
-                    Snap textbook pages in Studio or open a sample lesson plan to preview and export.
+                    Snap textbook pages or type lesson notes in Studio to generate and view your lesson plan.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setActiveTab("studio")}
-                    className="px-4 py-2.5 rounded-full bg-butter-400 text-espresso-900 text-xs font-semibold min-h-[42px]"
+                    className="px-5 py-2.5 rounded-full bg-espresso-900 text-canvas text-xs font-semibold min-h-[42px]"
                   >
                     Go to Studio
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleLoadSample("g1_filipino")}
-                    className="px-4 py-2.5 rounded-full bg-espresso-900 text-canvas text-xs font-semibold min-h-[42px]"
-                  >
-                    Open Sample
                   </button>
                 </div>
               </div>

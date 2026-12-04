@@ -3,7 +3,7 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 ICON_SRC = os.path.join(ROOT, "public", "icons", "icon-512.png")
-MASK_SRC = os.path.join(ROOT, "public", "icons", "icon-maskable-512.png")
+FG_SRC = os.path.join(ROOT, "public", "icons", "android-foreground-512.png")
 
 
 def make_round_icon(src_img: Image.Image, size: int) -> Image.Image:
@@ -28,7 +28,7 @@ def make_splash(width: int, height: int, icon_img: Image.Image) -> Image.Image:
 
 def main():
     base_icon = Image.open(ICON_SRC).convert("RGBA")
-    mask_icon = Image.open(MASK_SRC).convert("RGBA")
+    fg_icon = Image.open(FG_SRC).convert("RGBA")
 
     # 1. iOS AppIcon (1024x1024 opaque RGB)
     ios_icon_path = os.path.join(
@@ -65,7 +65,7 @@ def main():
         make_round_icon(base_icon, launcher_px).save(
             os.path.join(target_dir, "ic_launcher_round.png"), format="PNG", optimize=True
         )
-        mask_icon.resize((fg_px, fg_px), Image.Resampling.LANCZOS).save(
+        fg_icon.resize((fg_px, fg_px), Image.Resampling.LANCZOS).save(
             os.path.join(target_dir, "ic_launcher_foreground.png"), format="PNG", optimize=True
         )
     print("Updated Android mipmap icons")
