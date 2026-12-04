@@ -643,34 +643,35 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
   const activeGenerated = generatedSlides[selectedSlideIdx];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-espresso-900/45 backdrop-blur-xs sm:p-4">
-      <div className="w-full max-w-5xl h-[94vh] sm:h-[90vh] rounded-t-3xl sm:rounded-3xl shadow-2xl border border-borderMuted bg-canvas text-espresso-900 flex flex-col overflow-hidden pb-safe">
-        {/* Clean Buttercream Header */}
-        <div className="px-4 sm:px-6 py-3.5 border-b border-borderMuted bg-butter-100/90 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-butter-400 text-espresso-900 flex items-center justify-center shrink-0">
-              <Presentation className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-base font-semibold text-espresso-900 truncate">
-                SlideBot Presentation
-              </h2>
-              <p className="text-[11px] text-espresso-600 truncate">
-                {generatedSlides.length > 0
-                  ? `${generatedSlides.length} widescreen slides ready`
-                  : busyLabel || "Preparing classroom slides..."}
-              </p>
-            </div>
-          </div>
-
+    <div className="fixed inset-0 z-50 bg-canvas text-espresso-900 flex flex-col overflow-hidden pt-safe pb-safe">
+      <div className="w-full h-full flex flex-col overflow-hidden">
+        {/* Native App Top Bar */}
+        <div className="px-4 sm:px-6 py-3 border-b border-borderMuted bg-butter-100/90 flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-espresso-700 hover:bg-butter-200 transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
-            aria-label="Close SlideBot"
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-surface border border-borderMuted text-xs font-semibold text-espresso-900 min-h-[38px] shrink-0"
           >
-            <X className="w-5 h-5" />
+            <ChevronLeft className="w-4 h-4" />
+            <span>Plan</span>
           </button>
+
+          <div className="text-center min-w-0">
+            <h2 className="font-display text-sm sm:text-base font-semibold text-espresso-900 truncate">
+              Slide Deck
+            </h2>
+            <p className="text-[11px] text-espresso-600 truncate">
+              {generatedSlides.length > 0
+                ? `${generatedSlides.length} slides ready`
+                : busyLabel || "Preparing slides..."}
+            </p>
+          </div>
+
+          <div className="w-16 flex justify-end shrink-0">
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-butter-400 text-espresso-900">
+              <Presentation className="w-4 h-4" />
+            </span>
+          </div>
         </div>
 
         {/* Clean 4-Tab Bar */}
@@ -750,41 +751,42 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                         </span>
                       </div>
                     )}
-
-                    {/* Prev / Next Overlay Arrows */}
-                    {generatedSlides.length > 1 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedSlideIdx((i) => Math.max(0, i - 1))
-                          }
-                          disabled={selectedSlideIdx === 0}
-                          className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-espresso-900/75 text-canvas flex items-center justify-center disabled:opacity-25 shadow"
-                          aria-label="Previous slide"
-                        >
-                          <ChevronLeft className="w-5 h-5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedSlideIdx((i) =>
-                              Math.min(generatedSlides.length - 1, i + 1)
-                            )
-                          }
-                          disabled={selectedSlideIdx >= generatedSlides.length - 1}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-espresso-900/75 text-canvas flex items-center justify-center disabled:opacity-25 shadow"
-                          aria-label="Next slide"
-                        >
-                          <ChevronRight className="w-5 h-5" />
-                        </button>
-                      </>
-                    )}
-
-                    <div className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full bg-espresso-900/80 text-canvas text-[11px] font-semibold">
-                      {selectedSlideIdx + 1} / {generatedSlides.length}
-                    </div>
                   </div>
+
+                  {/* Unobstructed Prev / Next Slide Controls */}
+                  {generatedSlides.length > 1 && (
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedSlideIdx((i) => Math.max(0, i - 1))
+                        }
+                        disabled={selectedSlideIdx === 0}
+                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-surface border border-borderMuted text-xs font-semibold text-espresso-900 disabled:opacity-35 min-h-[38px]"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>Prev</span>
+                      </button>
+
+                      <span className="px-3 py-1 rounded-full bg-butter-100 border border-borderMuted text-xs font-semibold text-espresso-900">
+                        Slide {selectedSlideIdx + 1} of {generatedSlides.length}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedSlideIdx((i) =>
+                            Math.min(generatedSlides.length - 1, i + 1)
+                          )
+                        }
+                        disabled={selectedSlideIdx >= generatedSlides.length - 1}
+                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-surface border border-borderMuted text-xs font-semibold text-espresso-900 disabled:opacity-35 min-h-[38px]"
+                      >
+                        <span>Next</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
 
                   {/* Swipeable Thumbnail Filmstrip */}
                   <div className="flex items-center gap-2.5 overflow-x-auto pb-1">

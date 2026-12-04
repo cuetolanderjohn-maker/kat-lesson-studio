@@ -1,19 +1,14 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Header } from "@/components/Header";
 import { WelcomeView } from "@/components/WelcomeView";
 import { SelectorBar } from "@/components/SelectorBar";
 import { ImageUploader } from "@/components/ImageUploader";
 import { LessonPlanPreview } from "@/components/LessonPlanPreview";
-import { SettingsModal } from "@/components/SettingsModal";
-import {
-  HistoryDrawer,
-  HistoryListContent,
-  type HistoryItem,
-} from "@/components/HistoryDrawer";
+import { HistoryListContent, type HistoryItem } from "@/components/HistoryDrawer";
+import { ProfileView } from "@/components/ProfileView";
 import { LearnedInsightsCard } from "@/components/LearnedInsightsCard";
-import { InstallPromptCard, usePwaInstall } from "@/components/InstallPromptCard";
+import { usePwaInstall } from "@/components/InstallPromptCard";
 import type {
   GradeLevel,
   Subject,
@@ -42,20 +37,22 @@ import { reportTelemetry } from "@/lib/clientTelemetry";
 import { analyzeTextbookText, LearnedTextbookContent } from "@/lib/nlpAnalyzer";
 import { preprocessTextbookImage } from "@/lib/imagePreprocessor";
 import Tesseract from "tesseract.js";
+import { withBasePath } from "@/lib/basePath";
 import {
   Sparkles,
   Loader2,
   AlertCircle,
   Camera,
   FileText,
-  History,
-  PlusCircle,
   BookOpen,
-  Download,
+  User,
+  FolderHeart,
+  ChevronRight,
   ChevronDown,
+  ChevronLeft,
 } from "lucide-react";
 
-type MobileTab = "create" | "plan" | "history";
+type AppTab = "studio" | "plan" | "library" | "profile";
 
 function getProviderDisplayName(provider?: AIProvider): string {
   switch (provider) {
@@ -76,17 +73,12 @@ function getProviderDisplayName(provider?: AIProvider): string {
 }
 
 export default function HomePage() {
-  const { isStandalone, canOneTapInstall, triggerInstall } = usePwaInstall();
+  const { isStandalone } = usePwaInstall();
 
-  // Smart Dual Mode: Browser Welcome vs Studio Workspace
+  // Smart Dual Mode: Browser Welcome vs Native App Shell
   const [viewMode, setViewMode] = useState<"welcome" | "studio">("welcome");
-  const [activeTab, setActiveTab] = useState<MobileTab>("create");
+  const [activeTab, setActiveTab] = useState<AppTab>("studio");
   const [showSampleMenu, setShowSampleMenu] = useState(false);
-  const [showTabletInstallModal, setShowTabletInstallModal] = useState(false);
-
-  // Modals & drawers
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   // Profile & history state
   const [profile, setProfile] = useState<TeacherProfile>(defaultTeacherProfile);
@@ -101,7 +93,7 @@ export default function HomePage() {
   const [bookReference, setBookReference] = useState("");
   const [images, setImages] = useState<ImageInput[]>([]);
 
-  // Input Mode: Book Photos vs Type/Paste Text
+  // Input Mode: Book Photos vs Type Notes
   const [inputMode, setInputMode] = useState<"photo" | "directText">("photo");
   const [directText, setDirectText] = useState("");
 
@@ -286,7 +278,7 @@ export default function HomePage() {
   };
 
   const handleClearHistory = () => {
-    if (confirm("Clear all saved lesson plan history on this device?")) {
+    if (confirm("Clear all saved lesson plans on this device?")) {
       setHistoryItems([]);
       localStorage.removeItem("kat_plan_history");
     }
@@ -295,7 +287,7 @@ export default function HomePage() {
   // On-Device OCR fallback
   const handleAnalyzeImages = async (): Promise<LearnedTextbookContent | null> => {
     if (images.length === 0) {
-      setErrorMessage("Please snap or add at least one textbook photo first.");
+      setErrorMessage("Please snap or choose at least one textbook photo first.");
       return null;
     }
 
@@ -341,7 +333,7 @@ export default function HomePage() {
       const cleanLen = combinedText.trim().replace(/\s+/g, " ").length;
       if (cleanLen < 30) {
         setScanWarning(
-          "The photo had glare or low contrast. If anything looks missing, try snapping a brighter photo."
+          "The photo had glare or low contrast. If anything looks missing, try a brighter photo."
         );
       }
 
@@ -381,7 +373,7 @@ export default function HomePage() {
       );
 
       const blinkCtx = extractBlinkshotLessonContext(plan);
-      setProgressStatus("Adding storybook illustration...");
+      setProgressStatus("Creating storybook illustration...");
       try {
         const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
           plan,
@@ -418,7 +410,7 @@ export default function HomePage() {
   // Automatic Smart Mode: Cloud AI Vision -> seamless On-Device OCR fallback
   const handleGenerateCloudAI = async () => {
     if (images.length === 0) {
-      setErrorMessage("Please snap or add at least one textbook photo first.");
+      setErrorMessage("Please snap or choose at least one textbook photo first.");
       return;
     }
 
@@ -454,7 +446,7 @@ export default function HomePage() {
     );
 
     try {
-      setProgressStatus(`Scanning textbook page(s) with ${providerName}...`);
+      setProgressStatus(`Scanning textbook with ${providerName}...`);
 
       let plan: LessonPlan;
 
@@ -540,8 +532,7 @@ export default function HomePage() {
       clearTimeout(timer1);
       clearTimeout(timer2);
       console.error("Cloud AI generation failed:", err);
-      const msg =
-        err instanceof Error ? err.message : `Could not read textbook photo.`;
+      const msg = err instanceof Error ? err.message : `Could not read textbook photo.`;
 
       reportTelemetry(
         "error",
@@ -631,8 +622,10 @@ export default function HomePage() {
 
     setErrorMessage(null);
     setScanWarning(null);
+    setCurrentPlan(selectedSample);
+    setActiveTab("plan");
     setIsGenerating(true);
-    setProgressStatus("Preparing sample lesson plan...");
+    setProgressStatus("Opening sample lesson...");
     const blinkCtx = extractBlinkshotLessonContext(selectedSample);
     try {
       const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
@@ -669,86 +662,318 @@ export default function HomePage() {
       <WelcomeView
         onEnterStudio={() => {
           setViewMode("studio");
-          setActiveTab("create");
+          setActiveTab("studio");
         }}
       />
     );
   }
 
+  const busy = isGenerating || isAnalyzing;
+
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-espresso-900">
-      <Header
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenHistory={() => {
-          if (typeof window !== "undefined" && window.innerWidth < 768) {
-            setActiveTab("history");
-          } else {
-            setIsHistoryOpen(true);
-          }
-        }}
-        onOpenWelcome={() => setViewMode("welcome")}
-        historyCount={historyItems.length}
-        isStandalone={isStandalone}
-        canOneTapInstall={canOneTapInstall}
-        onTriggerInstall={triggerInstall}
-      />
+    <div className="min-h-screen flex flex-col bg-canvas text-espresso-900 pt-safe">
+      {/* Main Single-Focus Native App Canvas (Zero website headers or empty half-screens) */}
+      <main className="flex-1 w-full pb-tabbar">
+        {/* TAB 1: STUDIO HOME */}
+        {activeTab === "studio" && (
+          <div className="max-w-xl mx-auto px-4 pt-3 pb-6 space-y-5">
+            {/* Editorial App Greeting */}
+            <div className="flex items-center justify-between gap-3 relative">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={withBasePath("/icons/icon-192.png")}
+                  alt="Kat's Studio"
+                  className="w-11 h-11 rounded-2xl border border-butter-300 shadow-xs shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-espresso-600 truncate">
+                    La Consolacion College - Pasig
+                  </p>
+                  <h1 className="font-display text-xl font-semibold text-espresso-900 leading-tight truncate">
+                    Hello, Kat
+                  </h1>
+                </div>
+              </div>
 
-      {/* Main Responsive Workspace */}
-      <div className="flex-1 flex max-w-[1440px] w-full mx-auto">
-        {/* iPad / Tablet / Desktop Left Icon Rail */}
-        <aside className="no-print hidden md:flex flex-col items-center gap-2.5 w-20 shrink-0 py-6 px-2 border-r border-borderMuted bg-butter-100/45">
-          <button
-            type="button"
-            onClick={() => setActiveTab("create")}
-            className={`w-14 py-2.5 rounded-2xl flex flex-col items-center gap-1 text-[11px] font-semibold transition-all ${
-              activeTab === "create"
-                ? "bg-butter-400 text-espresso-900 shadow-xs"
-                : "text-espresso-700 hover:bg-butter-100"
-            }`}
-          >
-            <PlusCircle className="w-5 h-5" />
-            <span>Create</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setShowSampleMenu(!showSampleMenu)}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs font-semibold bg-butter-100 hover:bg-butter-200 border border-borderMuted text-espresso-900 min-h-[38px] shrink-0"
+              >
+                <span>Samples</span>
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("plan")}
-            className={`w-14 py-2.5 rounded-2xl flex flex-col items-center gap-1 text-[11px] font-semibold transition-all ${
-              activeTab === "plan"
-                ? "bg-butter-400 text-espresso-900 shadow-xs"
-                : "text-espresso-700 hover:bg-butter-100"
-            }`}
-          >
-            <FileText className="w-5 h-5" />
-            <span>Plan</span>
-          </button>
+              {showSampleMenu && (
+                <div className="absolute right-0 top-12 z-30 w-48 rounded-2xl bg-surface border border-borderMuted shadow-xl p-1.5 space-y-1">
+                  {(
+                    [
+                      { id: "g1_filipino", label: "Grade 1 Filipino" },
+                      { id: "k2_filipino", label: "Kinder 2 Filipino" },
+                      { id: "k2_language", label: "Kinder 2 Language" },
+                      { id: "k2_science", label: "Kinder 2 Science" },
+                      { id: "k2_math", label: "Kinder 2 Math" },
+                      { id: "k2_rve", label: "Kinder 2 RVE" },
+                    ] as const
+                  ).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => handleLoadSample(s.id)}
+                      disabled={busy}
+                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100"
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
-          <button
-            type="button"
-            onClick={() => setIsHistoryOpen(true)}
-            className="w-14 py-2.5 rounded-2xl flex flex-col items-center gap-1 text-[11px] font-semibold text-espresso-700 hover:bg-butter-100 transition-all"
-          >
-            <History className="w-5 h-5" />
-            <span>History</span>
-          </button>
+            {/* Tactile Scanner Card or Text Notes Card */}
+            {inputMode === "photo" ? (
+              <ImageUploader
+                images={images}
+                onImagesChange={setImages}
+                disabled={busy}
+                onSwitchToText={() => setInputMode("directText")}
+              />
+            ) : (
+              <div className="rounded-[28px] bg-gradient-to-br from-butter-200/80 via-butter-100 to-blush-50 border border-butter-300/70 p-5 shadow-butter space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-base font-semibold text-espresso-900">
+                    Type Lesson Notes
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setInputMode("photo")}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface text-xs font-semibold text-espresso-900 border border-borderMuted"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-butter-600" />
+                    <span>Use Camera</span>
+                  </button>
+                </div>
+                <textarea
+                  rows={5}
+                  value={directText}
+                  onChange={(e) => setDirectText(e.target.value)}
+                  placeholder="Paste story text, vocabulary words, or guide questions..."
+                  className="w-full text-sm p-3.5 rounded-2xl bg-surface border border-borderMuted focus:outline-none focus:border-butter-500 text-espresso-900"
+                />
+              </div>
+            )}
 
-          {!isStandalone && (
+            {/* Class & Subject Ribbon */}
+            <SelectorBar
+              gradeLevel={gradeLevel}
+              subject={subject}
+              weekNumber={weekNumber}
+              term={term}
+              dateCoverage={dateCoverage}
+              bookReference={bookReference}
+              forceOfflineOcr={Boolean(profile.forceOfflineOcr)}
+              onChangeGrade={handleSelectGradeLevel}
+              onChangeSubject={handleSelectSubject}
+              onChangeWeekNumber={setWeekNumber}
+              onChangeTerm={setTerm}
+              onChangeDateCoverage={setDateCoverage}
+              onChangeBookReference={setBookReference}
+              onToggleForceOffline={(val) =>
+                handleSaveProfile({ ...profile, forceOfflineOcr: val })
+              }
+            />
+
+            {learnedContent && (
+              <LearnedInsightsCard
+                learned={learnedContent}
+                onUpdateLearned={setLearnedContent}
+                onGeneratePlan={() => handleGenerateFromLearned()}
+                isGenerating={isGenerating}
+              />
+            )}
+
+            {scanWarning && (
+              <div className="p-3.5 rounded-2xl bg-butter-100 border border-butter-400 flex items-start gap-2.5 text-xs text-espresso-900">
+                <AlertCircle className="w-4 h-4 text-butter-600 shrink-0 mt-0.5" />
+                <span>{scanWarning}</span>
+              </div>
+            )}
+
+            {errorMessage && (
+              <div className="p-3.5 rounded-2xl bg-blush-100 border border-blush-200 flex items-start gap-2.5 text-xs font-medium text-espresso-900">
+                <AlertCircle className="w-4 h-4 text-blush-600 shrink-0 mt-0.5" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            {/* Single Clean Primary Button (Zero duplicate banners) */}
             <button
               type="button"
-              onClick={() => setShowTabletInstallModal(true)}
-              className="mt-auto w-14 py-2.5 rounded-2xl flex flex-col items-center gap-1 text-[11px] font-semibold bg-blush-100 text-espresso-900 border border-blush-200 hover:bg-blush-200/70 transition-all"
+              onClick={handlePrimaryGenerate}
+              disabled={busy}
+              className="w-full py-4 px-6 rounded-full bg-espresso-900 hover:bg-espresso-800 text-canvas font-semibold text-sm shadow-butter flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] disabled:opacity-65 min-h-[56px]"
             >
-              <Download className="w-5 h-5" />
-              <span>Install</span>
+              {busy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-butter-300" />
+                  <span>{progressStatus || "Creating lesson plan..."}</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4 text-butter-300" />
+                  <span>Create Lesson Plan</span>
+                </>
+              )}
             </button>
-          )}
-        </aside>
 
-        {/* Main Content Area */}
-        <main className="flex-1 min-w-0 p-4 sm:p-6 pb-tabbar md:pb-8">
-          {/* Mobile History Tab */}
-          {activeTab === "history" && (
-            <div className="md:hidden rounded-3xl bg-surface border border-borderMuted shadow-butter overflow-hidden min-h-[65vh]">
+            {/* Recent Lessons Shelf (Feels alive like a real mobile app) */}
+            <div className="space-y-2.5 pt-2">
+              <div className="flex items-center justify-between px-1">
+                <h3 className="font-display text-sm font-semibold text-espresso-900">
+                  {historyItems.length > 0 ? "Recent Plans" : "Starter Templates"}
+                </h3>
+                {historyItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("library")}
+                    className="text-xs font-semibold text-espresso-600 hover:text-espresso-900"
+                  >
+                    See all
+                  </button>
+                )}
+              </div>
+
+              {historyItems.length > 0 ? (
+                <div className="flex gap-2.5 overflow-x-auto pb-1">
+                  {historyItems.slice(0, 5).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setCurrentPlan(item.plan);
+                        setActiveTab("plan");
+                      }}
+                      className="w-52 shrink-0 text-left p-3.5 rounded-2xl bg-surface border border-borderMuted hover:border-butter-400 shadow-2xs space-y-1.5"
+                    >
+                      <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-butter-200 text-espresso-900 uppercase">
+                        {item.subject}
+                      </span>
+                      <p className="text-xs font-semibold text-espresso-900 truncate">
+                        {item.topic || "Untitled Lesson"}
+                      </p>
+                      <p className="text-[11px] text-espresso-600 truncate">
+                        {item.grade}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleLoadSample("g1_filipino")}
+                    disabled={busy}
+                    className="p-3.5 rounded-2xl bg-surface border border-borderMuted text-left flex items-center justify-between gap-2 hover:bg-butter-50"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-espresso-900 truncate">
+                        G1 Filipino
+                      </p>
+                      <p className="text-[11px] text-espresso-600 truncate">
+                        MATATAG sample
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-espresso-500 shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleLoadSample("k2_language")}
+                    disabled={busy}
+                    className="p-3.5 rounded-2xl bg-surface border border-borderMuted text-left flex items-center justify-between gap-2 hover:bg-butter-50"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-espresso-900 truncate">
+                        K2 Language
+                      </p>
+                      <p className="text-[11px] text-espresso-600 truncate">
+                        LCCP sample
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-espresso-500 shrink-0" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: FULL-SCREEN LESSON PLAN READER */}
+        {activeTab === "plan" && (
+          <div className="max-w-4xl mx-auto px-4 pt-3 pb-6 space-y-4">
+            <div className="no-print flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab("studio")}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-butter-100 border border-borderMuted text-xs font-semibold text-espresso-900 min-h-[38px]"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Studio</span>
+              </button>
+              <span className="font-display text-sm font-semibold text-espresso-900 truncate">
+                Lesson Plan
+              </span>
+              <div className="w-16" />
+            </div>
+
+            {currentPlan ? (
+              <LessonPlanPreview
+                plan={currentPlan}
+                profile={profile}
+                onUpdatePlan={handleUpdateCurrentPlan}
+                attachedImages={images}
+                onOpenSettings={() => setActiveTab("profile")}
+              />
+            ) : (
+              <div className="rounded-[28px] bg-butter-100/70 border border-dashed border-butter-400 p-8 text-center space-y-4">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-butter-200 flex items-center justify-center text-espresso-900">
+                  <BookOpen className="w-7 h-7" />
+                </div>
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-xl font-semibold text-espresso-900">
+                    No lesson plan opened yet
+                  </h2>
+                  <p className="text-xs text-espresso-600 max-w-xs mx-auto leading-relaxed">
+                    Snap textbook pages in Studio or open a sample lesson plan to preview and export.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("studio")}
+                    className="px-4 py-2.5 rounded-full bg-butter-400 text-espresso-900 text-xs font-semibold min-h-[42px]"
+                  >
+                    Go to Studio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleLoadSample("g1_filipino")}
+                    className="px-4 py-2.5 rounded-full bg-espresso-900 text-canvas text-xs font-semibold min-h-[42px]"
+                  >
+                    Open Sample
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: SAVED LIBRARY */}
+        {activeTab === "library" && (
+          <div className="max-w-2xl mx-auto px-4 pt-3 pb-6 space-y-4">
+            <h1 className="font-display text-xl font-semibold text-espresso-900 px-1">
+              Saved Library
+            </h1>
+            <div className="rounded-[28px] bg-surface border border-borderMuted shadow-butter overflow-hidden min-h-[65vh]">
               <HistoryListContent
                 items={historyItems}
                 onSelectPlan={(p) => {
@@ -759,261 +984,47 @@ export default function HomePage() {
                 onClearAll={handleClearHistory}
               />
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Create + Plan Split Layout */}
-          {activeTab !== "history" && (
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-              {/* Left Pane: Guided 1-2-3 Create Flow */}
-              <section
-                className={`no-print space-y-4 ${
-                  activeTab === "plan"
-                    ? "hidden md:block md:col-span-5 lg:col-span-4"
-                    : "block md:col-span-5 lg:col-span-4"
-                }`}
-              >
-                {/* Compact Header + Try a Sample Dropdown */}
-                <div className="flex items-center justify-between gap-2 px-1 relative">
-                  <h2 className="font-display text-lg font-semibold text-espresso-900">
-                    New Lesson Plan
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setShowSampleMenu(!showSampleMenu)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-butter-100 hover:bg-butter-200 border border-borderMuted text-espresso-900 min-h-[34px]"
-                  >
-                    <span>Try a Sample</span>
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </button>
-
-                  {showSampleMenu && (
-                    <div className="absolute right-0 top-10 z-30 w-48 rounded-2xl bg-surface border border-borderMuted shadow-xl p-1.5 space-y-1">
-                      {(
-                        [
-                          { id: "g1_filipino", label: "Grade 1 Filipino" },
-                          { id: "k2_filipino", label: "Kinder 2 Filipino" },
-                          { id: "k2_language", label: "Kinder 2 Language" },
-                          { id: "k2_science", label: "Kinder 2 Science" },
-                          { id: "k2_math", label: "Kinder 2 Math" },
-                          { id: "k2_rve", label: "Kinder 2 RVE" },
-                        ] as const
-                      ).map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => handleLoadSample(s.id)}
-                          disabled={isGenerating}
-                          className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100 transition-colors"
-                        >
-                          {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* STEP 1: SNAP OR TYPE TEXTBOOK */}
-                {inputMode === "photo" ? (
-                  <ImageUploader
-                    images={images}
-                    onImagesChange={setImages}
-                    disabled={isGenerating || isAnalyzing}
-                    onSwitchToText={() => setInputMode("directText")}
-                  />
-                ) : (
-                  <div className="bg-surface rounded-3xl border border-borderMuted p-4 sm:p-5 shadow-butter space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-butter-600">
-                          Step 1
-                        </span>
-                        <h3 className="font-display text-base font-semibold text-espresso-900">
-                          Type or paste lesson text
-                        </h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setInputMode("photo")}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-espresso-700 underline underline-offset-2 shrink-0 py-1"
-                      >
-                        <Camera className="w-3.5 h-3.5 text-butter-600" />
-                        <span>Use camera instead</span>
-                      </button>
-                    </div>
-                    <textarea
-                      rows={5}
-                      value={directText}
-                      onChange={(e) => setDirectText(e.target.value)}
-                      placeholder="Paste story text, vocabulary words, or guide questions from the lesson..."
-                      className="w-full text-sm sm:text-xs p-3.5 rounded-2xl bg-canvas border border-borderMuted focus:outline-none focus:border-butter-500 text-espresso-900"
-                    />
-                  </div>
-                )}
-
-                {/* STEP 2: GRADE & SUBJECT (+ COLLAPSED OPTIONAL DETAILS) */}
-                <SelectorBar
-                  gradeLevel={gradeLevel}
-                  subject={subject}
-                  weekNumber={weekNumber}
-                  term={term}
-                  dateCoverage={dateCoverage}
-                  bookReference={bookReference}
-                  forceOfflineOcr={Boolean(profile.forceOfflineOcr)}
-                  onChangeGrade={handleSelectGradeLevel}
-                  onChangeSubject={handleSelectSubject}
-                  onChangeWeekNumber={setWeekNumber}
-                  onChangeTerm={setTerm}
-                  onChangeDateCoverage={setDateCoverage}
-                  onChangeBookReference={setBookReference}
-                  onToggleForceOffline={(val) =>
-                    handleSaveProfile({ ...profile, forceOfflineOcr: val })
-                  }
-                />
-
-                {learnedContent && (
-                  <LearnedInsightsCard
-                    learned={learnedContent}
-                    onUpdateLearned={setLearnedContent}
-                    onGeneratePlan={() => handleGenerateFromLearned()}
-                    isGenerating={isGenerating}
-                  />
-                )}
-
-                {/* Progress / Warnings / Errors */}
-                {progressStatus && (
-                  <div className="p-3.5 rounded-2xl bg-butter-100 border border-butter-300 flex items-center gap-2.5 text-xs font-semibold text-espresso-900">
-                    <Loader2 className="w-4 h-4 animate-spin text-butter-600 shrink-0" />
-                    <span>{progressStatus}</span>
-                  </div>
-                )}
-
-                {scanWarning && (
-                  <div className="p-3.5 rounded-2xl bg-butter-100 border border-butter-400 flex items-start gap-2.5 text-xs text-espresso-900">
-                    <AlertCircle className="w-4 h-4 text-butter-600 shrink-0 mt-0.5" />
-                    <span>{scanWarning}</span>
-                  </div>
-                )}
-
-                {errorMessage && (
-                  <div className="p-3.5 rounded-2xl bg-blush-100 border border-blush-200 flex items-start gap-2.5 text-xs font-medium text-espresso-900">
-                    <AlertCircle className="w-4 h-4 text-blush-600 shrink-0 mt-0.5" />
-                    <span>{errorMessage}</span>
-                  </div>
-                )}
-
-                {/* STEP 3: PRIMARY CREATE BUTTON (Cleanly in flow, never overlaps content) */}
-                <div className="bg-surface rounded-3xl border border-borderMuted p-4 shadow-butter space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-butter-600">
-                      Step 3
-                    </span>
-                    <span className="text-[11px] text-espresso-600">
-                      {profile.forceOfflineOcr
-                        ? "Offline OCR mode"
-                        : "Auto AI + offline fallback"}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handlePrimaryGenerate}
-                    disabled={isGenerating || isAnalyzing}
-                    className="w-full py-4 px-5 rounded-2xl bg-espresso-900 hover:bg-espresso-800 text-canvas font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 min-h-[54px]"
-                  >
-                    {isGenerating || isAnalyzing ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin text-butter-300" />
-                        <span>{progressStatus || "Creating Lesson Plan..."}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4 text-butter-300" />
-                        <span>Create Lesson Plan</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </section>
-
-              {/* Right Pane: Live Lesson Plan Preview & Editor */}
-              <section
-                className={`${
-                  activeTab === "plan"
-                    ? "block md:col-span-7 lg:col-span-8"
-                    : "hidden md:block md:col-span-7 lg:col-span-8"
-                }`}
-              >
-                {currentPlan ? (
-                  <LessonPlanPreview
-                    plan={currentPlan}
-                    profile={profile}
-                    onUpdatePlan={handleUpdateCurrentPlan}
-                    attachedImages={images}
-                    onOpenSettings={() => setIsSettingsOpen(true)}
-                  />
-                ) : (
-                  <div className="rounded-3xl bg-butter-100/60 border border-dashed border-butter-400 p-8 sm:p-14 text-center space-y-5">
-                    <div className="w-14 h-14 mx-auto rounded-2xl bg-butter-200 border border-butter-300 flex items-center justify-center text-espresso-900">
-                      <BookOpen className="w-7 h-7" />
-                    </div>
-                    <div className="max-w-md mx-auto space-y-2">
-                      <h2 className="font-display text-2xl font-semibold text-espresso-900">
-                        No lesson plan opened yet
-                      </h2>
-                      <p className="text-sm text-espresso-600 leading-relaxed">
-                        Snap textbook pages on the Create tab, or load a sample lesson plan below to preview editing, Word export, and SlideBot slides.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("create")}
-                        className="md:hidden px-4 py-2.5 rounded-2xl bg-butter-400 text-espresso-900 text-xs font-semibold min-h-[44px]"
-                      >
-                        Go to Create
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleLoadSample("g1_filipino")}
-                        className="px-4 py-2.5 rounded-2xl bg-espresso-900 text-canvas text-xs font-semibold min-h-[44px]"
-                      >
-                        Grade 1 Filipino Sample
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleLoadSample("k2_language")}
-                        className="px-4 py-2.5 rounded-2xl bg-butter-400 text-espresso-900 text-xs font-semibold min-h-[44px]"
-                      >
-                        Kinder 2 Language Sample
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
+        {/* TAB 4: PROFILE & SETTINGS */}
+        {activeTab === "profile" && (
+          <div className="px-4 pt-3 pb-6 space-y-4">
+            <div className="max-w-2xl mx-auto">
+              <h1 className="font-display text-xl font-semibold text-espresso-900 px-1 mb-3">
+                Teacher Profile
+              </h1>
             </div>
-          )}
-        </main>
-      </div>
+            <ProfileView
+              profile={profile}
+              onSaveProfile={handleSaveProfile}
+              isStandalone={isStandalone}
+              onOpenWelcome={() => setViewMode("welcome")}
+            />
+          </div>
+        )}
+      </main>
 
-      {/* Clean 3-Tab Bottom Navigation Bar (iPhone & Android Phones) */}
-      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-40 bg-butter-100/95 backdrop-blur-xl border-t border-borderMuted pb-safe">
-        <div className="grid grid-cols-3 gap-2 px-4 pt-1.5 pb-1">
+      {/* Bottom Floating App Dock (Works cleanly across Phone & Tablet) */}
+      <nav className="no-print fixed bottom-0 left-0 right-0 z-40 bg-butter-100/95 backdrop-blur-xl border-t border-borderMuted pb-safe">
+        <div className="max-w-lg mx-auto grid grid-cols-4 gap-1 px-3 pt-1.5 pb-1">
           <button
             type="button"
-            onClick={() => setActiveTab("create")}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold min-h-[50px] transition-colors ${
-              activeTab === "create"
+            onClick={() => setActiveTab("studio")}
+            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold min-h-[48px] transition-colors ${
+              activeTab === "studio"
                 ? "bg-butter-400 text-espresso-900"
                 : "text-espresso-600"
             }`}
           >
-            <PlusCircle className="w-5 h-5" />
-            <span>Create</span>
+            <Camera className="w-5 h-5" />
+            <span>Studio</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab("plan")}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold min-h-[50px] transition-colors relative ${
+            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold min-h-[48px] transition-colors relative ${
               activeTab === "plan"
                 ? "bg-butter-400 text-espresso-900"
                 : "text-espresso-600"
@@ -1022,58 +1033,42 @@ export default function HomePage() {
             <FileText className="w-5 h-5" />
             <span>Plan</span>
             {currentPlan && (
-              <span className="w-2 h-2 rounded-full bg-espresso-900 absolute top-2 right-8" />
+              <span className="w-2 h-2 rounded-full bg-espresso-900 absolute top-2 right-5" />
             )}
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveTab("history")}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold min-h-[50px] transition-colors ${
-              activeTab === "history"
+            onClick={() => setActiveTab("library")}
+            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold min-h-[48px] transition-colors relative ${
+              activeTab === "library"
                 ? "bg-butter-400 text-espresso-900"
                 : "text-espresso-600"
             }`}
           >
-            <History className="w-5 h-5" />
-            <span>History</span>
+            <FolderHeart className="w-5 h-5" />
+            <span>Library</span>
+            {historyItems.length > 0 && (
+              <span className="text-[9px] font-bold px-1.5 rounded-full bg-espresso-900 text-canvas absolute top-1.5 right-3">
+                {historyItems.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("profile")}
+            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold min-h-[48px] transition-colors ${
+              activeTab === "profile"
+                ? "bg-butter-400 text-espresso-900"
+                : "text-espresso-600"
+            }`}
+          >
+            <User className="w-5 h-5" />
+            <span>Profile</span>
           </button>
         </div>
       </nav>
-
-      {/* Modals & Drawers */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        profile={profile}
-        onSaveProfile={handleSaveProfile}
-      />
-
-      <HistoryDrawer
-        isOpen={isHistoryOpen}
-        onClose={() => setIsHistoryOpen(false)}
-        items={historyItems}
-        onSelectPlan={(plan) => {
-          setCurrentPlan(plan);
-          setActiveTab("plan");
-        }}
-        onDeleteItem={handleDeleteHistoryItem}
-        onClearAll={handleClearHistory}
-      />
-
-      {showTabletInstallModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-espresso-900/40 backdrop-blur-xs"
-          onClick={() => setShowTabletInstallModal(false)}
-        >
-          <div
-            className="max-w-2xl w-full"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <InstallPromptCard />
-          </div>
-        </div>
-      )}
     </div>
   );
 }
