@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { Check, ShieldCheck, User, School } from "lucide-react";
 import type { TeacherProfile } from "@/lib/types";
 import { InstallPromptCard } from "./InstallPromptCard";
-import { withBasePath } from "@/lib/basePath";
+import { KatSealLogo } from "./KatSealLogo";
 
 interface ProfileViewProps {
   profile: TeacherProfile;
@@ -38,11 +38,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* App Identity Banner */}
       <div className="rounded-[28px] bg-gradient-to-br from-butter-200/80 via-butter-100 to-blush-50 border border-butter-300/70 p-5 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
-          <img
-            src={withBasePath("/icons/icon-192.png")}
-            alt="Kat's Studio"
-            className="w-14 h-14 rounded-2xl border border-butter-300 shadow-xs"
-          />
+          <KatSealLogo size={64} className="shrink-0" />
           <div>
             <h2 className="font-display text-lg font-semibold text-espresso-900">
               {formData.teacherName}

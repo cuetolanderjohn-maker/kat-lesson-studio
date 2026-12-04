@@ -9,6 +9,8 @@ import { HistoryListContent, type HistoryItem } from "@/components/HistoryDrawer
 import { ProfileView } from "@/components/ProfileView";
 import { LearnedInsightsCard } from "@/components/LearnedInsightsCard";
 import { usePwaInstall } from "@/components/InstallPromptCard";
+import { KatSealLogo } from "@/components/KatSealLogo";
+import { AppSplashOverlay } from "@/components/AppSplashOverlay";
 import type {
   GradeLevel,
   Subject,
@@ -37,7 +39,6 @@ import { reportTelemetry } from "@/lib/clientTelemetry";
 import { analyzeTextbookText, LearnedTextbookContent } from "@/lib/nlpAnalyzer";
 import { preprocessTextbookImage } from "@/lib/imagePreprocessor";
 import Tesseract from "tesseract.js";
-import { withBasePath } from "@/lib/basePath";
 import {
   Sparkles,
   Loader2,
@@ -76,6 +77,7 @@ export default function HomePage() {
   const { isStandalone } = usePwaInstall();
 
   // Smart Dual Mode: Browser Welcome vs Native App Shell
+  const [showSplash, setShowSplash] = useState(true);
   const [viewMode, setViewMode] = useState<"welcome" | "studio">("welcome");
   const [activeTab, setActiveTab] = useState<AppTab>("studio");
   const [showSampleMenu, setShowSampleMenu] = useState(false);
@@ -659,12 +661,15 @@ export default function HomePage() {
 
   if (viewMode === "welcome") {
     return (
-      <WelcomeView
-        onEnterStudio={() => {
-          setViewMode("studio");
-          setActiveTab("studio");
-        }}
-      />
+      <>
+        <AppSplashOverlay visible={showSplash} onFinish={() => setShowSplash(false)} />
+        <WelcomeView
+          onEnterStudio={() => {
+            setViewMode("studio");
+            setActiveTab("studio");
+          }}
+        />
+      </>
     );
   }
 
@@ -672,6 +677,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-espresso-900 pt-safe">
+      <AppSplashOverlay visible={showSplash} onFinish={() => setShowSplash(false)} />
       {/* Main Single-Focus Native App Canvas (Zero website headers or empty half-screens) */}
       <main className="flex-1 w-full pb-tabbar">
         {/* TAB 1: STUDIO HOME */}
@@ -680,11 +686,14 @@ export default function HomePage() {
             {/* Editorial App Greeting */}
             <div className="flex items-center justify-between gap-3 relative">
               <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={withBasePath("/icons/icon-192.png")}
-                  alt="Kat's Studio"
-                  className="w-11 h-11 rounded-2xl border border-butter-300 shadow-xs shrink-0"
-                />
+                <button
+                  type="button"
+                  onClick={() => setShowSplash(true)}
+                  className="shrink-0 transition-transform active:scale-95"
+                  title="Play opening animation"
+                >
+                  <KatSealLogo size={54} className="pointer-events-none" />
+                </button>
                 <div className="min-w-0">
                   <p className="text-[11px] font-semibold text-espresso-600 truncate">
                     La Consolacion College - Pasig

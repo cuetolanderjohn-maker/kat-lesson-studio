@@ -1,3 +1,4 @@
+import math
 import os
 from PIL import Image, ImageDraw, ImageFont
 
@@ -22,12 +23,11 @@ def make_gradient(size, top_rgb, bottom_rgb):
     return img
 
 
-def load_font(size):
+def load_script_font(size):
     candidates = [
+        "C:/Windows/Fonts/georgiaz.ttf",
+        "C:/Windows/Fonts/segoescb.ttf",
         "C:/Windows/Fonts/georgiab.ttf",
-        "C:/Windows/Fonts/calibrib.ttf",
-        "C:/Windows/Fonts/arialbd.ttf",
-        "C:/Windows/Fonts/segoeui.ttf",
     ]
     for path in candidates:
         if os.path.exists(path):
@@ -38,104 +38,81 @@ def load_font(size):
     return ImageFont.load_default()
 
 
+def scalloped_points(cx, cy, r_mid, amp, lobes=16, steps=720):
+    pts = []
+    for i in range(steps):
+        theta = (2.0 * math.pi * i) / steps
+        # Smooth rounded starburst wave matching the Canva scalloped seal
+        wave = math.cos(lobes * theta) - 0.14 * math.cos(2 * lobes * theta)
+        r = r_mid + amp * wave
+        x = cx + r * math.cos(theta - math.pi / 2)
+        y = cy + r * math.sin(theta - math.pi / 2)
+        pts.append((x, y))
+    return pts
+
+
+def draw_closed_outline(draw, pts, color, width):
+    closed = pts + [pts[0], pts[1]]
+    draw.line(closed, fill=color, width=width, joint="curve")
+
+
 def render_icon(target_size: int, filename: str, maskable: bool = False):
-    # Supersample 4x for anti-aliased curves
+    # 4x supersampling for crisp curves
     S = target_size * 4
-    # Warm buttercream gradient (#FFFDF4 -> #FEF6D8 -> #FDECB2)
-    img = make_gradient(S, (255, 251, 236), (253, 236, 178))
+    # Warm vanilla-buttercream canvas (#FFFDF4 -> #FEF6D8)
+    img = make_gradient(S, (255, 253, 244), (254, 246, 216))
     draw = ImageDraw.Draw(img, "RGBA")
 
-    # Subtle golden ambient glow circle in top-right
-    glow_r = int(S * 0.42)
-    gx, gy = int(S * 0.78), int(S * 0.22)
-    for step in range(28, 0, -1):
-        alpha = int((1 - step / 28) * 38)
-        rr = int(glow_r * (step / 28))
-        draw.ellipse([gx - rr, gy - rr, gx + rr, gy + rr], fill=(244, 196, 78, alpha))
-
-    # Blush blossom glow bottom-left
-    bx, by = int(S * 0.22), int(S * 0.80)
-    for step in range(24, 0, -1):
-        alpha = int((1 - step / 24) * 45)
-        rr = int(S * 0.34 * (step / 24))
-        draw.ellipse([bx - rr, by - rr, bx + rr, by + rr], fill=(253, 212, 218, alpha))
-
-    # Safe scale for maskable vs standard icon
-    scale = 0.62 if maskable else 0.74
     cx, cy = S // 2, S // 2
-    card_w = int(S * scale)
-    card_h = int(S * scale)
-    left = cx - card_w // 2
-    top = cy - card_h // 2
-    right = cx + card_w // 2
-    bottom = cy + card_h // 2
-    radius = int(card_w * 0.24)
+    scale = 0.34 if maskable else 0.42
+    r_mid = S * scale
+    amp = r_mid * 0.068
 
-    # Soft shadow under inner cream medallion
-    shadow_offset = int(S * 0.018)
-    draw.rounded_rectangle(
-        [left, top + shadow_offset, right, bottom + shadow_offset],
-        radius=radius,
-        fill=(180, 130, 30, 38),
-    )
+    # Soft golden drop shadow beneath the scalloped seal
+    shadow_pts = scalloped_points(cx, cy + int(S * 0.015), r_mid, amp)
+    draw.polygon(shadow_pts, fill=(196, 152, 52, 42))
 
-    # Inner ivory card with warm honey rim
-    draw.rounded_rectangle(
-        [left, top, right, bottom],
-        radius=radius,
-        fill=(255, 253, 246, 255),
-        outline=(244, 196, 78, 255),
-        width=max(4, int(S * 0.022)),
-    )
+    # Main pastel-yellow scalloped seal fill (#FDE8A4)
+    outer_pts = scalloped_points(cx, cy, r_mid, amp)
+    draw.polygon(outer_pts, fill=(253, 232, 164, 255))
 
-    # Bookmark / ribbon notch at top-right of the medallion
-    rib_w = int(card_w * 0.14)
-    rib_h = int(card_h * 0.22)
-    rx1 = right - int(card_w * 0.22)
-    rx2 = rx1 + rib_w
-    ry1 = top + max(2, int(S * 0.01))
-    ry2 = ry1 + rib_h
-    draw.polygon(
-        [
-            (rx1, ry1),
-            (rx2, ry1),
-            (rx2, ry2),
-            ((rx1 + rx2) // 2, ry2 - int(rib_w * 0.45)),
-            (rx1, ry2),
-        ],
-        fill=(244, 196, 78, 255),
-    )
+    # Inner softer buttercream fill inside the outer rim
+    inner_glow_pts = scalloped_points(cx, cy, r_mid * 0.94, amp * 0.94)
+    draw.polygon(inner_glow_pts, fill=(254, 243, 196, 255))
 
-    # Subtle open-book underline beneath K
-    book_y = cy + int(card_h * 0.26)
-    book_half = int(card_w * 0.26)
-    stroke_w = max(3, int(S * 0.016))
-    draw.arc(
-        [cx - book_half, book_y - int(card_h * 0.08), cx, book_y + int(card_h * 0.08)],
-        start=180,
-        end=360,
-        fill=(217, 155, 22, 220),
-        width=stroke_w,
-    )
-    draw.arc(
-        [cx, book_y - int(card_h * 0.08), cx + book_half, book_y + int(card_h * 0.08)],
-        start=180,
-        end=360,
-        fill=(217, 155, 22, 220),
-        width=stroke_w,
-    )
+    # Double fine espresso outlines (#2E2318) matching the Canva scalloped seal
+    line_w = max(3, int(S * 0.0085))
+    line_outer = scalloped_points(cx, cy, r_mid * 0.925, amp * 0.925)
+    line_inner = scalloped_points(cx, cy, r_mid * 0.875, amp * 0.875)
+    draw_closed_outline(draw, line_outer, (46, 35, 24, 255), line_w)
+    draw_closed_outline(draw, line_inner, (46, 35, 24, 255), line_w)
 
-    # Monogram "K" in warm espresso
-    font_size = int(card_h * 0.56)
-    font = load_font(font_size)
-    bbox = draw.textbbox((0, 0), "K", font=font)
-    tw = bbox[2] - bbox[0]
-    th = bbox[3] - bbox[1]
-    tx = cx - tw // 2 - bbox[0]
-    ty = cy - th // 2 - bbox[1] - int(card_h * 0.05)
-    draw.text((tx, ty), "K", font=font, fill=(46, 35, 24, 255))
+    # Render tilted "Kat's / Studio" text on a temporary RGBA layer and rotate +9 deg (tilted upward-right like Canva)
+    txt_layer = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    txt_draw = ImageDraw.Draw(txt_layer, "RGBA")
+    font_size = int(r_mid * 0.34)
+    font = load_script_font(font_size)
 
-    # Downsample cleanly with LANCZOS
+    line1 = "Kat's"
+    line2 = "Studio"
+    b1 = txt_draw.textbbox((0, 0), line1, font=font)
+    b2 = txt_draw.textbbox((0, 0), line2, font=font)
+    w1, h1 = b1[2] - b1[0], b1[3] - b1[1]
+    w2, h2 = b2[2] - b2[0], b2[3] - b2[1]
+    gap = int(font_size * 0.24)
+    total_h = h1 + gap + h2
+
+    y1 = cy - total_h // 2 - b1[1]
+    y2 = y1 + b1[1] + h1 + gap - b2[1]
+    x1 = cx - w1 // 2 - b1[0]
+    x2 = cx - w2 // 2 - b2[0]
+
+    txt_draw.text((x1, y1), line1, font=font, fill=(46, 35, 24, 255))
+    txt_draw.text((x2, y2), line2, font=font, fill=(46, 35, 24, 255))
+
+    rotated_txt = txt_layer.rotate(8.5, resample=Image.Resampling.BICUBIC, center=(cx, cy))
+    img = Image.alpha_composite(img, rotated_txt)
+
     final = img.resize((target_size, target_size), Image.Resampling.LANCZOS)
     final.save(os.path.join(OUT_DIR, filename), format="PNG", optimize=True)
     print(f"Generated {filename} ({target_size}x{target_size})")

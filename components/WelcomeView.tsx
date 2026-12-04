@@ -16,7 +16,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import { InstallPromptCard, usePwaInstall } from "./InstallPromptCard";
-import { withBasePath } from "@/lib/basePath";
+import { KatSealLogo } from "./KatSealLogo";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -158,12 +158,8 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({ onEnterStudio }) => {
       {/* Floating Glass Pill Navigation */}
       <header className="sticky top-0 z-40 pt-safe px-4 sm:px-6 pt-4">
         <nav className="max-w-5xl mx-auto rounded-full bg-butter-100/80 backdrop-blur-xl border border-borderMuted px-4 sm:px-6 py-2.5 shadow-butter flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <img
-              src={withBasePath("/icons/icon-192.png")}
-              alt="Kat's Studio monogram"
-              className="w-9 h-9 rounded-xl border border-butter-300 shadow-xs"
-            />
+          <div className="flex items-center gap-2.5">
+            <KatSealLogo size={42} className="shrink-0" />
             <div>
               <span className="font-display font-semibold text-sm sm:text-base text-espresso-900 block leading-none">
                 Kat&apos;s Studio
