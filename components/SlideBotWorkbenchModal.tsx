@@ -10,8 +10,6 @@ import {
   FileText,
   Presentation,
   Settings2,
-  Sun,
-  Moon,
   Upload,
   Plus,
   Trash2,
@@ -22,6 +20,11 @@ import {
   Table as TableIcon,
   Wand2,
   ChevronRight,
+  ChevronLeft,
+  Palette,
+  MessageSquare,
+  ListOrdered,
+  MoreHorizontal,
 } from "lucide-react";
 import type { LessonPlan, TeacherProfile } from "@/lib/types";
 import {
@@ -82,7 +85,6 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
   plan,
   profile,
 }) => {
-  const [isDark, setIsDark] = useState(false);
   const [stage, setStage] = useState<SlideBotStage>("outline");
   const [outline, setOutline] = useState<SlideBotOutlinePage[]>([]);
   const [designPlan, setDesignPlan] = useState<SlideBotDesignPage[]>([]);
@@ -139,6 +141,10 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
   >(null);
 
   const [showAdvancedModal, setShowAdvancedModal] = useState(false);
+  const [activePanel, setActivePanel] = useState<
+    "slides" | "outline" | "style" | "ai"
+  >("slides");
+  const [showMoreExports, setShowMoreExports] = useState(false);
   const [materialModalPage, setMaterialModalPage] = useState<number | null>(
     null
   );
@@ -161,18 +167,21 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
       const initialOutline = buildInitialLessonOutline(plan, profile);
 
       setStage("outline");
+      setActivePanel("slides");
+      setShowMoreExports(false);
       setOutline(initialOutline);
       setDesignPlan([]);
       setGeneratedSlides([]);
       setSelectedSlideIdx(0);
       setPageMaterials({});
-      setSettings((prev) => ({
-        ...prev,
+      const nextSettings: SlideBotSettings = {
+        ...settings,
         stylePreset: preset.id,
         designPrinciples: preset.principles,
         colorSchemeId: preset.colorScheme,
         fontSchemeId: preset.fontScheme,
-      }));
+      };
+      setSettings(nextSettings);
 
       const lessonTitle =
         plan.templateType === "matatag"
@@ -182,36 +191,70 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
       setMessages([
         {
           role: "assistant",
-          text: `SlideBot AI Workbench ready! I prepared a student-facing ${initialOutline.length}-slide classroom presentation for "${lessonTitle}"${
-            lessonCtx.hasStory
-              ? " (with Story slides & storybook visuals)"
-              : " (focused on student-friendly lesson concepts & activities)"
-          }. Polishing slides for class presentation...`,
+          text: `Prepared ${initialOutline.length} student-friendly slides for "${lessonTitle}"${
+            lessonCtx.hasStory ? " with story visuals" : ""
+          }.`,
         },
       ]);
 
-      polishOutlineForStudentsWithAI(
-        initialOutline,
-        plan,
-        profile.geminiApiKey
-      )
-        .then((polished) => {
-          if (cancelled || hasEditedOutlineRef.current) return;
-          setOutline(polished);
-          setMessages((prev) =>
-            prev.map((m, idx) =>
-              idx === 0 && m.role === "assistant"
-                ? {
-                    ...m,
-                    text: `SlideBot AI Workbench ready! All ${polished.length} slides for "${lessonTitle}" are written directly for your students — no teacher-script notes. Edit any slide or click "Generate Slides Now".`,
-                  }
-                : m
-            )
+      // Build slides right away so Kat lands directly on the visual 16:9 preview
+      (async () => {
+        setIsBusy(true);
+        setBusyLabel("Creating your 16:9 classroom slides...");
+        try {
+          let activeOutline = initialOutline;
+          try {
+            const polished = await polishOutlineForStudentsWithAI(
+              initialOutline,
+              plan,
+              profile.geminiApiKey
+            );
+            if (!cancelled && !hasEditedOutlineRef.current && polished.length > 0) {
+              activeOutline = polished;
+              setOutline(polished);
+            }
+          } catch {
+            // keep deterministic outline
+          }
+          if (cancelled) return;
+          const pages = await generateStyleDesignPlan(
+            activeOutline,
+            nextSettings,
+            plan,
+            undefined,
+            profile.geminiApiKey
           );
-        })
-        .catch(() => {
-          // Deterministic student-facing outline is already loaded
-        });
+          if (cancelled) return;
+          setDesignPlan(pages);
+          setStage("generate");
+          setGeneratingProgress({ done: 0, total: pages.length });
+          const built: SlideBotGeneratedSlide[] = [];
+          for (let i = 0; i < pages.length; i++) {
+            if (cancelled) return;
+            const slideImg = await generateSlideBotSlideImage(
+              pages[i],
+              pages.length,
+              nextSettings,
+              plan.generatedIllustrationUrl,
+              [],
+              profile.geminiApiKey
+            );
+            built.push(slideImg);
+            setGeneratedSlides([...built]);
+            setGeneratingProgress({ done: i + 1, total: pages.length });
+          }
+          if (!cancelled) {
+            setStage("complete");
+            setSelectedSlideIdx(0);
+          }
+        } finally {
+          if (!cancelled) {
+            setIsBusy(false);
+            setBusyLabel("");
+            setGeneratingProgress(null);
+          }
+        }
+      })();
     }
     return () => {
       cancelled = true;
@@ -362,6 +405,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
       }
 
       setStage("generate");
+      setActivePanel("slides");
       setGeneratedSlides([]);
       setGeneratingProgress({ done: 0, total: pagesToRender.length });
 
@@ -596,188 +640,261 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
     }
   };
 
-  const bgMain = isDark
-    ? "bg-slate-950 text-slate-100 border-slate-800"
-    : "bg-white text-stone-900 border-stone-200";
-  const bgSub = isDark
-    ? "bg-slate-900 border-slate-800"
-    : "bg-stone-50 border-stone-200";
-  const bgCard = isDark
-    ? "bg-slate-900/90 border-slate-800 text-slate-100"
-    : "bg-white border-stone-200 text-stone-900";
-
   const activeGenerated = generatedSlides[selectedSlideIdx];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-2 sm:p-5">
-      <div
-        className={`w-full max-w-7xl h-[93vh] rounded-3xl shadow-2xl border flex flex-col overflow-hidden ${bgMain}`}
-      >
-        {/* Top Gradient Bar */}
-        <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-violet-600 to-cyan-500 shrink-0" />
-
-        {/* Workbench Header */}
-        <div
-          className={`px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0 ${bgSub}`}
-        >
-          <div className="flex items-center space-x-3">
-            {/* SlideBot AI Neural SVG Emblem */}
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center shadow-sm">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-espresso-900/45 backdrop-blur-xs sm:p-4">
+      <div className="w-full max-w-5xl h-[94vh] sm:h-[90vh] rounded-t-3xl sm:rounded-3xl shadow-2xl border border-borderMuted bg-canvas text-espresso-900 flex flex-col overflow-hidden pb-safe">
+        {/* Clean Buttercream Header */}
+        <div className="px-4 sm:px-6 py-3.5 border-b border-borderMuted bg-butter-100/90 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-butter-400 text-espresso-900 flex items-center justify-center shrink-0">
               <Presentation className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <h2 className="text-base sm:text-lg font-bold tracking-tight">
-                  SlideBot AI 2.0 Workbench
-                </h2>
-                <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-blue-600/15 text-blue-600 dark:text-blue-400">
-                  Integrated Studio
-                </span>
-              </div>
-              <p className="text-xs opacity-65">
-                AI Outline &bull; Master Template Cloning &bull; Per-Slide Fine-Tuning &bull; PPTX / PDF / ZIP
+            <div className="min-w-0">
+              <h2 className="font-display text-sm sm:text-base font-semibold text-espresso-900 truncate">
+                SlideBot Presentation
+              </h2>
+              <p className="text-[11px] text-espresso-600 truncate">
+                {generatedSlides.length > 0
+                  ? `${generatedSlides.length} widescreen slides ready`
+                  : busyLabel || "Preparing classroom slides..."}
               </p>
             </div>
           </div>
 
-          {/* Stage Stepper */}
-          <div className="hidden md:flex items-center space-x-1.5 text-xs font-medium">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl text-espresso-700 hover:bg-butter-200 transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+            aria-label="Close SlideBot"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Clean 4-Tab Bar */}
+        <div className="px-4 sm:px-6 py-2.5 border-b border-borderMuted bg-surface shrink-0">
+          <div className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-butter-100/75 border border-borderMuted">
             {(
               [
-                { id: "outline", label: "1. Outline & Materials" },
-                { id: "style", label: "2. Design Plan" },
-                { id: "complete", label: "3. Slides & Fine-Tune" },
+                { id: "slides", label: "Slides", icon: Presentation },
+                { id: "style", label: "Style", icon: Palette },
+                { id: "ai", label: "AI Tweak", icon: MessageSquare },
+                { id: "outline", label: "Outline", icon: ListOrdered },
               ] as const
-            ).map((st, i) => {
-              const isCurrent =
-                stage === st.id ||
-                (st.id === "complete" && stage === "generate");
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activePanel === tab.id;
               return (
-                <React.Fragment key={st.id}>
-                  {i > 0 && <ChevronRight className="w-3.5 h-3.5 opacity-40" />}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (st.id === "outline") setStage("outline");
-                      else if (st.id === "style" && designPlan.length > 0)
-                        setStage("style");
-                      else if (
-                        st.id === "complete" &&
-                        generatedSlides.length > 0
-                      )
-                        setStage("complete");
-                    }}
-                    className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                      isCurrent
-                        ? "bg-blue-600 text-white font-semibold shadow-xs"
-                        : "opacity-65 hover:opacity-100"
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                </React.Fragment>
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActivePanel(tab.id);
+                    if (tab.id === "outline") setStage("outline");
+                    else if (generatedSlides.length > 0) setStage("complete");
+                  }}
+                  className={`py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all min-h-[38px] ${
+                    active
+                      ? "bg-espresso-900 text-canvas shadow-xs"
+                      : "text-espresso-700 hover:text-espresso-900"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
               );
             })}
           </div>
-
-          {/* Header Controls */}
-          <div className="flex items-center space-x-2">
-            <button
-              type="button"
-              onClick={() => setShowAdvancedModal(true)}
-              className={`inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${bgCard}`}
-            >
-              <Settings2 className="w-3.5 h-3.5 text-blue-600" />
-              <span>Colors, Logo &amp; Layout</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsDark(!isDark)}
-              className={`p-2 rounded-xl border transition-colors cursor-pointer ${bgCard}`}
-              title="Toggle Dark / Light Workbench"
-            >
-              {isDark ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4 text-slate-600" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isBusy}
-              className="p-2 rounded-xl opacity-70 hover:opacity-100 hover:bg-red-500/10 hover:text-red-500 transition-colors cursor-pointer"
-              aria-label="Close SlideBot Workbench"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
         </div>
 
-        {/* Main Split Workbench */}
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-          {/* LEFT SIDEBAR: Style Presets, Template Upload & AI Conversational Assistant */}
-          <div
-            className={`w-full lg:w-88 xl:w-96 border-b lg:border-b-0 lg:border-r flex flex-col shrink-0 overflow-hidden ${bgSub}`}
-          >
-            {/* Style Presets & Master Template Bar */}
-            <div className="p-3.5 border-b border-inherit space-y-2.5 overflow-y-auto max-h-64">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider opacity-60">
-                  SlideBot Style Presets
-                </span>
-                <button
-                  type="button"
-                  onClick={() => templateInputRef.current?.click()}
-                  className="inline-flex items-center space-x-1 text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-                >
-                  <Upload className="w-3 h-3" />
-                  <span>
-                    {settings.templateDataUri
-                      ? "Change Template Image"
-                      : "Upload Template Image"}
+        {/* Main Scrollable Content Area */}
+        <div className="flex-1 min-h-0 overflow-y-auto">
+          {/* PANEL 1: SLIDES VIEWER (Default, uncropped 16:9 canvas) */}
+          {activePanel === "slides" && (
+            <div className="p-4 sm:p-6 space-y-4">
+              {generatingProgress && (
+                <div className="p-3 rounded-2xl bg-butter-100 border border-butter-300 flex items-center justify-between gap-3 text-xs">
+                  <span className="font-semibold text-espresso-900">
+                    Rendering slide {generatingProgress.done} of {generatingProgress.total}...
                   </span>
-                </button>
-                <input
-                  ref={templateInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={handleUploadTemplateImage}
-                  className="hidden"
-                />
-              </div>
-
-              {settings.templateDataUri && (
-                <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-blue-600/10 border border-blue-500/30 text-xs">
-                  <div className="flex items-center space-x-2 min-w-0">
-                    <img
-                      src={settings.templateDataUri}
-                      alt="Master Template"
-                      className="w-10 h-6 object-cover rounded border border-blue-400"
+                  <div className="w-28 sm:w-44 h-2 rounded-full bg-surface overflow-hidden border border-borderMuted">
+                    <div
+                      className="h-full bg-butter-500 transition-all"
+                      style={{
+                        width: `${Math.round(
+                          (generatingProgress.done / Math.max(1, generatingProgress.total)) * 100
+                        )}%`,
+                      }}
                     />
-                    <span className="truncate text-[11px] font-medium">
-                      Master Template Active
-                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        templateDataUri: null,
-                        templateAnalysis: null,
-                      }))
-                    }
-                    className="text-[11px] text-red-500 hover:underline shrink-0 cursor-pointer"
-                  >
-                    Clear
-                  </button>
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2">
+              {activeGenerated ? (
+                <div className="space-y-4 max-w-4xl mx-auto">
+                  {/* Full Uncropped 16:9 Slide Canvas */}
+                  <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden border border-borderMuted shadow-butter bg-surface">
+                    <img
+                      src={activeGenerated.imageDataUri}
+                      alt={`Slide ${activeGenerated.page}: ${activeGenerated.title}`}
+                      className="w-full h-full object-contain"
+                    />
+
+                    {regeneratingSlideIdx === selectedSlideIdx && (
+                      <div className="absolute inset-0 bg-espresso-900/60 backdrop-blur-xs flex flex-col items-center justify-center text-canvas gap-2">
+                        <Loader2 className="w-7 h-7 animate-spin text-butter-300" />
+                        <span className="text-xs font-semibold">
+                          Updating Slide {selectedSlideIdx + 1}...
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Prev / Next Overlay Arrows */}
+                    {generatedSlides.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedSlideIdx((i) => Math.max(0, i - 1))
+                          }
+                          disabled={selectedSlideIdx === 0}
+                          className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-espresso-900/75 text-canvas flex items-center justify-center disabled:opacity-25 shadow"
+                          aria-label="Previous slide"
+                        >
+                          <ChevronLeft className="w-5 h-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedSlideIdx((i) =>
+                              Math.min(generatedSlides.length - 1, i + 1)
+                            )
+                          }
+                          disabled={selectedSlideIdx >= generatedSlides.length - 1}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-espresso-900/75 text-canvas flex items-center justify-center disabled:opacity-25 shadow"
+                          aria-label="Next slide"
+                        >
+                          <ChevronRight className="w-5 h-5" />
+                        </button>
+                      </>
+                    )}
+
+                    <div className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-full bg-espresso-900/80 text-canvas text-[11px] font-semibold">
+                      {selectedSlideIdx + 1} / {generatedSlides.length}
+                    </div>
+                  </div>
+
+                  {/* Swipeable Thumbnail Filmstrip */}
+                  <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                    {generatedSlides.map((s, idx) => {
+                      const selected = idx === selectedSlideIdx;
+                      return (
+                        <button
+                          key={s.page}
+                          type="button"
+                          onClick={() => setSelectedSlideIdx(idx)}
+                          className={`relative w-28 sm:w-32 aspect-[16/9] rounded-xl overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
+                            selected
+                              ? "border-espresso-900 ring-2 ring-butter-400 scale-[1.02]"
+                              : "border-borderMuted opacity-75 hover:opacity-100"
+                          }`}
+                        >
+                          <img
+                            src={s.imageDataUri}
+                            alt={`Slide ${s.page}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-espresso-900/80 text-canvas text-[10px] font-bold">
+                            {s.page}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Quick Actions for Current Slide */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-butter-100/70 border border-borderMuted">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-espresso-900 truncate">
+                        Slide {selectedSlideIdx + 1}: {activeGenerated.title}
+                      </p>
+                      <p className="text-[11px] text-espresso-600">
+                        16:9 Classroom-Safe (Quiz Answers Hidden)
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActivePanel("ai")}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface border border-borderMuted text-xs font-semibold text-espresso-900 min-h-[38px]"
+                      >
+                        <Wand2 className="w-3.5 h-3.5 text-butter-600" />
+                        <span>Tweak Slide</span>
+                      </button>
+                      {selectedSlideIdx > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleGenerateSlideBlinkshotVisual(selectedSlideIdx)
+                          }
+                          disabled={
+                            generatingBlinkshotIdx !== null ||
+                            regeneratingSlideIdx !== null
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-butter-200 border border-butter-300 text-xs font-semibold text-espresso-900 min-h-[38px] disabled:opacity-50"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-espresso-900" />
+                          <span>New Art</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRegenerateSingleSlide(selectedSlideIdx)}
+                        disabled={regeneratingSlideIdx !== null}
+                        className="p-2 rounded-xl bg-surface border border-borderMuted text-espresso-800 min-h-[38px] min-w-[38px] flex items-center justify-center"
+                        title="Re-render slide"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-20 flex flex-col items-center justify-center text-center gap-3">
+                  <Loader2 className="w-8 h-8 animate-spin text-butter-600" />
+                  <p className="text-sm font-semibold text-espresso-900">
+                    {busyLabel || "Generating your 10 illustrated slides..."}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PANEL 2: STYLE PRESETS & CUSTOM BRANDING */}
+          {activePanel === "style" && (
+            <div className="p-4 sm:p-6 space-y-5 max-w-3xl mx-auto">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-semibold text-espresso-900">
+                    Choose Slide Theme
+                  </h3>
+                  <p className="text-xs text-espresso-600">
+                    Pick a theme or upload a master template, then apply to your slides.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-surface border border-borderMuted text-espresso-900 min-h-[40px]"
+                >
+                  <Settings2 className="w-3.5 h-3.5 text-butter-600" />
+                  <span>Colors, Logo &amp; Font</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {Object.values(SLIDEBOT_STYLE_PRESETS).map((preset) => {
                   const active = settings.stylePreset === preset.id;
                   const scheme = SLIDEBOT_COLOR_SCHEMES[preset.colorScheme];
@@ -786,23 +903,21 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                       key={preset.id}
                       type="button"
                       onClick={() => handleSelectPreset(preset.id)}
-                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between gap-3 min-h-[56px] ${
                         active
-                          ? "border-blue-600 bg-blue-600/10 ring-1 ring-blue-600"
-                          : `${bgCard} opacity-80 hover:opacity-100`
+                          ? "border-espresso-900 bg-butter-200 shadow-xs"
+                          : "border-borderMuted bg-surface hover:bg-butter-50"
                       }`}
                     >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-bold truncate">
-                          {preset.name}
-                        </span>
-                      </div>
+                      <span className="text-xs font-semibold text-espresso-900">
+                        {preset.name}
+                      </span>
                       {scheme && (
-                        <div className="flex items-center space-x-1">
+                        <div className="flex items-center gap-1 shrink-0">
                           {scheme.colors.slice(0, 3).map((c, idx) => (
                             <span
                               key={idx}
-                              className="w-3 h-3 rounded-full border border-black/15"
+                              className="w-3.5 h-3.5 rounded-full border border-black/15"
                               style={{ backgroundColor: c }}
                             />
                           ))}
@@ -812,619 +927,412 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                   );
                 })}
               </div>
-            </div>
 
-            {/* AI Assistant Chat Log */}
-            <div className="flex-1 p-3.5 overflow-y-auto space-y-2.5 text-xs">
-              {messages.map((m, idx) => (
-                <div
-                  key={idx}
-                  className={`p-3 rounded-2xl leading-relaxed ${
-                    m.role === "user"
-                      ? "bg-blue-600 text-white ml-6"
-                      : `${bgCard} border mr-4`
-                  }`}
-                >
-                  {m.text}
+              {/* Optional Template Image Upload */}
+              <div className="p-4 rounded-2xl bg-butter-100/70 border border-borderMuted flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-espresso-900">
+                    Master Template Image (Optional)
+                  </p>
+                  <p className="text-[11px] text-espresso-600">
+                    Match colors &amp; mood from a Canva or PowerPoint slide image.
+                  </p>
                 </div>
-              ))}
-              {isBusy && (
-                <div
-                  className={`p-3 rounded-2xl border flex items-center space-x-2 ${bgCard}`}
-                >
-                  <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
-                  <span className="text-xs">{busyLabel || "Working..."}</span>
+                <div className="flex items-center gap-2">
+                  {settings.templateDataUri && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          templateDataUri: null,
+                          templateAnalysis: null,
+                        }))
+                      }
+                      className="text-xs font-semibold text-blush-600 px-2.5 py-1.5"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => templateInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface border border-borderMuted text-xs font-semibold text-espresso-900 min-h-[40px]"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-butter-600" />
+                    <span>{settings.templateDataUri ? "Change" : "Upload"}</span>
+                  </button>
+                  <input
+                    ref={templateInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    onChange={handleUploadTemplateImage}
+                    className="hidden"
+                  />
                 </div>
-              )}
-              <div ref={chatEndRef} />
-            </div>
+              </div>
 
-            {/* Chat Input Box */}
-            <form
-              onSubmit={handleChatSubmit}
-              className="p-3 border-t border-inherit flex items-center space-x-2"
-            >
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                disabled={isBusy}
-                placeholder={
-                  stage === "outline"
-                    ? "Ask AI to adjust slides (e.g. 'Make it 6 slides')..."
-                    : stage === "style"
-                    ? "Ask AI to refine visual layout..."
-                    : `Tell AI how to tweak Slide ${selectedSlideIdx + 1}...`
-                }
-                className={`flex-1 px-3 py-2 rounded-xl text-xs border ${bgCard}`}
-              />
               <button
-                type="submit"
-                disabled={isBusy || !chatInput.trim()}
-                className="p-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 transition-colors cursor-pointer"
-                aria-label="Send instruction to SlideBot AI"
+                type="button"
+                onClick={() => handleGenerateAllSlides()}
+                disabled={isBusy || outline.length === 0}
+                className="w-full py-3.5 px-5 rounded-2xl bg-butter-400 hover:bg-butter-300 text-espresso-900 font-semibold text-sm shadow-honey flex items-center justify-center gap-2 min-h-[48px] disabled:opacity-50"
               >
-                <Send className="w-4 h-4" />
+                <Sparkles className="w-4 h-4" />
+                <span>Apply Theme &amp; Update Slides</span>
               </button>
-            </form>
+            </div>
+          )}
+
+          {/* PANEL 3: AI TWEAK CHAT */}
+          {activePanel === "ai" && (
+            <div className="p-4 sm:p-6 space-y-4 max-w-3xl mx-auto">
+              <div className="p-4 rounded-2xl bg-butter-100/80 border border-borderMuted space-y-2.5">
+                <p className="text-xs font-bold text-espresso-900">
+                  Quick Tweak for Slide {selectedSlideIdx + 1}
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={fineTuneInput}
+                    onChange={(e) => setFineTuneInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleFineTuneCurrentSlide();
+                      }
+                    }}
+                    placeholder="e.g. Shorten bullets, make it more playful..."
+                    className="flex-1 px-3.5 py-2.5 rounded-xl text-xs bg-surface border border-borderMuted min-h-[44px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await handleFineTuneCurrentSlide();
+                      setActivePanel("slides");
+                    }}
+                    disabled={!fineTuneInput.trim() || regeneratingSlideIdx !== null}
+                    className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-espresso-900 text-canvas disabled:opacity-50 min-h-[44px]"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {messages.map((m, idx) => (
+                  <div
+                    key={idx}
+                    className={`p-3.5 rounded-2xl text-xs leading-relaxed ${
+                      m.role === "user"
+                        ? "bg-espresso-900 text-canvas ml-8"
+                        : "bg-surface border border-borderMuted text-espresso-800 mr-8"
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                ))}
+                <div ref={chatEndRef} />
+              </div>
+
+              <form onSubmit={handleChatSubmit} className="flex gap-2 pt-2">
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  disabled={isBusy}
+                  placeholder={`Ask AI to adjust Slide ${selectedSlideIdx + 1}...`}
+                  className="flex-1 px-3.5 py-2.5 rounded-xl text-xs bg-surface border border-borderMuted min-h-[44px]"
+                />
+                <button
+                  type="submit"
+                  disabled={isBusy || !chatInput.trim()}
+                  className="px-4 py-2.5 rounded-xl bg-butter-400 text-espresso-900 font-semibold disabled:opacity-50 min-h-[44px]"
+                  aria-label="Send instruction"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* PANEL 4: OUTLINE EDITOR */}
+          {activePanel === "outline" && (
+            <div className="p-4 sm:p-6 space-y-4 max-w-4xl mx-auto">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-semibold text-espresso-900">
+                    Slide Outline ({outline.length} Slides)
+                  </h3>
+                  <p className="text-xs text-espresso-600">
+                    Edit any slide title or text, then update your slides.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hasEditedOutlineRef.current = true;
+                      setOutline((prev) => [
+                        ...prev,
+                        {
+                          page: prev.length + 1,
+                          theme: "Additional Slide",
+                          title: "New Classroom Slide",
+                          content: "Key point 1\nKey point 2",
+                        },
+                      ]);
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-surface border border-borderMuted min-h-[40px]"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Slide</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBuildDesignPlan()}
+                    disabled={isBusy || outline.length === 0}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-butter-100 border border-borderMuted min-h-[40px]"
+                  >
+                    <Wand2 className="w-3.5 h-3.5 text-butter-600" />
+                    <span>Design Plan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleGenerateAllSlides()}
+                    disabled={isBusy || outline.length === 0}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-butter-400 text-espresso-900 shadow-xs min-h-[40px]"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Update Slides</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {outline.map((item, idx) => {
+                  const mats = pageMaterials[idx] || [];
+                  return (
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-borderMuted bg-surface p-4 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-butter-200 text-espresso-900">
+                          Slide {idx + 1}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setMaterialModalPage(idx)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-butter-100 text-espresso-900"
+                          >
+                            <ImageIcon className="w-3 h-3 text-butter-600" />
+                            <span>{mats.length > 0 ? `Files (${mats.length})` : "Attach"}</span>
+                          </button>
+                          {outline.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOutline((prev) =>
+                                  prev
+                                    .filter((_, i) => i !== idx)
+                                    .map((p, n) => ({ ...p, page: n + 1 }))
+                                )
+                              }
+                              className="p-1.5 rounded-lg text-espresso-400 hover:text-blush-600"
+                              title="Remove slide"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={item.title}
+                        onChange={(e) => {
+                          hasEditedOutlineRef.current = true;
+                          setOutline((prev) =>
+                            prev.map((p, i) =>
+                              i === idx ? { ...p, title: e.target.value } : p
+                            )
+                          );
+                        }}
+                        className="w-full text-xs font-semibold px-3 py-2 rounded-xl bg-canvas border border-borderMuted"
+                      />
+
+                      <textarea
+                        rows={3}
+                        value={item.content}
+                        onChange={(e) => {
+                          hasEditedOutlineRef.current = true;
+                          setOutline((prev) =>
+                            prev.map((p, i) =>
+                              i === idx ? { ...p, content: e.target.value } : p
+                            )
+                          );
+                        }}
+                        className="w-full text-xs leading-relaxed px-3 py-2 rounded-xl bg-canvas border border-borderMuted"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Clean Single-Focus Export Footer */}
+        <div className="px-4 sm:px-6 py-3 border-t border-borderMuted bg-butter-100/90 flex items-center justify-between gap-2.5 shrink-0 relative">
+          <div className="hidden sm:flex items-center gap-1.5 text-xs text-espresso-700">
+            <CheckCircle2 className="w-4 h-4 text-butter-600 shrink-0" />
+            <span>Ready to share or save as editable PowerPoint</span>
           </div>
 
-          {/* RIGHT WORKSPACE: Stage-Specific Interactive Canvas */}
-          <div className="flex-1 flex flex-col overflow-hidden">
-            {/* STAGE 1: EDITABLE OUTLINE & PER-SLIDE MATERIALS */}
-            {stage === "outline" && (
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm sm:text-base font-bold">
-                      Editable Slide Outline ({outline.length} Slides)
-                    </h3>
-                    <p className="text-xs opacity-65">
-                      Edit any slide title or points directly, attach charts/images per slide, then generate your deck.
-                    </p>
-                  </div>
-                  <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            {generatedSlides.length > 0 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowMoreExports(!showMoreExports)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-semibold bg-surface border border-borderMuted text-espresso-900 min-h-[44px]"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                  <span>PDF / ZIP</span>
+                </button>
+                {showMoreExports && (
+                  <div className="absolute bottom-12 left-0 z-30 w-44 rounded-2xl bg-surface border border-borderMuted shadow-xl p-1.5 space-y-1">
                     <button
                       type="button"
                       onClick={() => {
-                        hasEditedOutlineRef.current = true;
-                        setOutline((prev) => [
-                          ...prev,
-                          {
-                            page: prev.length + 1,
-                            theme: "Additional Slide",
-                            title: "New Classroom Slide",
-                            content: "Key point 1\nKey point 2",
-                          },
-                        ]);
+                        setShowMoreExports(false);
+                        downloadSlideBotPdf(generatedSlides, plan);
                       }}
-                      className={`inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${bgCard}`}
+                      className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100 text-left"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Slide</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleBuildDesignPlan}
-                      disabled={isBusy || outline.length === 0}
-                      className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${bgCard}`}
-                    >
-                      <Wand2 className="w-3.5 h-3.5 text-violet-600" />
-                      <span>Preview Design Plan</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateAllSlides()}
-                      disabled={isBusy || outline.length === 0}
-                      className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-blue-600 to-violet-600 hover:from-blue-700 hover:to-violet-700 text-white shadow-sm cursor-pointer disabled:opacity-50"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Generate Slides Now</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-                  {outline.map((item, idx) => {
-                    const mats = pageMaterials[idx] || [];
-                    return (
-                      <div
-                        key={idx}
-                        className={`rounded-2xl border p-4 space-y-2.5 shadow-2xs overflow-hidden ${bgCard}`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center space-x-2 min-w-0 flex-1">
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white shrink-0">
-                              Slide {idx + 1}
-                            </span>
-                            <input
-                              type="text"
-                              value={item.theme}
-                              onChange={(e) => {
-                                hasEditedOutlineRef.current = true;
-                                setOutline((prev) =>
-                                  prev.map((p, i) =>
-                                    i === idx
-                                      ? { ...p, theme: e.target.value }
-                                      : p
-                                  )
-                                );
-                              }}
-                              className="text-xs font-semibold bg-transparent border-b border-transparent focus:border-blue-500 px-1 py-0.5 min-w-0 flex-1 truncate"
-                            />
-                          </div>
-
-                          <div className="flex items-center space-x-1 shrink-0">
-                            {idx > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleGenerateSlideBlinkshotVisual(idx)
-                                }
-                                disabled={generatingBlinkshotIdx !== null}
-                                className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 cursor-pointer"
-                                title="Generate a real-time FLUX.1-schnell AI illustration for this slide"
-                              >
-                                {generatingBlinkshotIdx === idx ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Sparkles className="w-3 h-3" />
-                                )}
-                                <span>
-                                  {generatingBlinkshotIdx === idx
-                                    ? "Generating..."
-                                    : "AI Visual"}
-                                </span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setMaterialModalPage(idx)}
-                              className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 cursor-pointer"
-                              title="Attach an image or data table to this slide"
-                            >
-                              <ImageIcon className="w-3 h-3" />
-                              <span>
-                                {mats.length > 0
-                                  ? `Materials (${mats.length})`
-                                  : "Add Material"}
-                              </span>
-                            </button>
-                            {outline.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setOutline((prev) =>
-                                    prev
-                                      .filter((_, i) => i !== idx)
-                                      .map((p, n) => ({ ...p, page: n + 1 }))
-                                  )
-                                }
-                                className="p-1 rounded-lg opacity-50 hover:opacity-100 hover:text-red-500 cursor-pointer"
-                                title="Remove slide"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <input
-                          type="text"
-                          value={item.title}
-                          onChange={(e) => {
-                            hasEditedOutlineRef.current = true;
-                            setOutline((prev) =>
-                              prev.map((p, i) =>
-                                i === idx ? { ...p, title: e.target.value } : p
-                              )
-                            );
-                          }}
-                          className={`w-full text-sm font-bold px-2.5 py-1.5 rounded-xl border ${bgSub}`}
-                        />
-
-                        <textarea
-                          rows={3}
-                          value={item.content}
-                          onChange={(e) => {
-                            hasEditedOutlineRef.current = true;
-                            setOutline((prev) =>
-                              prev.map((p, i) =>
-                                i === idx
-                                  ? { ...p, content: e.target.value }
-                                  : p
-                              )
-                            );
-                          }}
-                          className={`w-full text-xs leading-relaxed px-2.5 py-1.5 rounded-xl border ${bgSub}`}
-                        />
-
-                        {mats.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {mats.map((m) => (
-                              <span
-                                key={m.id}
-                                className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium"
-                              >
-                                <span>
-                                  {m.type === "image" ? "IMG:" : "TBL:"}{" "}
-                                  {m.filename}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPageMaterials((prev) => ({
-                                      ...prev,
-                                      [idx]: (prev[idx] || []).filter(
-                                        (x) => x.id !== m.id
-                                      ),
-                                    }))
-                                  }
-                                  className="ml-1 hover:text-red-500 cursor-pointer"
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* STAGE 2: VISUAL DESIGN PLAN */}
-            {stage === "style" && (
-              <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm sm:text-base font-bold">
-                      SlideBot Visual Design Plan
-                    </h3>
-                    <p className="text-xs opacity-65">
-                      Review the layout architecture for each slide before rendering high-resolution slides.
-                    </p>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => setStage("outline")}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${bgCard}`}
-                    >
-                      Back to Outline
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateAllSlides(designPlan)}
-                      disabled={isBusy}
-                      className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-sm cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Render All {designPlan.length} Slides</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  {designPlan.map((dp) => (
-                    <div
-                      key={dp.page}
-                      className={`rounded-2xl border p-4 space-y-1.5 ${bgCard}`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-blue-600">
-                          Slide {dp.page}: {dp.title}
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-violet-500/15 text-violet-600">
-                          Layout: {dp.layoutKind}
-                        </span>
-                      </div>
-                      <p className="text-xs opacity-80">{dp.designConcept}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* STAGE 3: GENERATED SLIDES VIEWER & SINGLE-SLIDE FINE-TUNING */}
-            {(stage === "generate" || stage === "complete") && (
-              <div className="flex-1 flex flex-col overflow-hidden">
-                {generatingProgress && (
-                  <div className="px-6 py-2.5 bg-blue-600/10 border-b border-blue-500/20 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-blue-600">
-                      Generating slide {generatingProgress.done} of{" "}
-                      {generatingProgress.total}...
-                    </span>
-                    <div className="w-48 h-2 rounded-full bg-stone-200 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full bg-blue-600 transition-all"
-                        style={{
-                          width: `${Math.round(
-                            (generatingProgress.done /
-                              Math.max(1, generatingProgress.total)) *
-                              100
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Main 16:9 Slide Canvas */}
-                <div className="flex-1 p-4 sm:p-6 flex flex-col items-center justify-center overflow-y-auto">
-                  {activeGenerated ? (
-                    <div className="w-full max-w-4xl space-y-3">
-                      <div className="relative aspect-[16/9] w-full rounded-2xl overflow-hidden shadow-xl border border-stone-300 dark:border-slate-700 bg-black/5">
-                        <img
-                          src={activeGenerated.imageDataUri}
-                          alt={`Slide ${activeGenerated.page}: ${activeGenerated.title}`}
-                          className="w-full h-full object-contain"
-                        />
-                        {regeneratingSlideIdx === selectedSlideIdx && (
-                          <div className="absolute inset-0 bg-black/55 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-2">
-                            <Loader2 className="w-8 h-8 animate-spin" />
-                            <span className="text-xs font-semibold">
-                              Fine-tuning Slide {selectedSlideIdx + 1}...
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Single-Slide Fine-Tuning Bar */}
-                      <div
-                        className={`p-2.5 rounded-2xl border flex flex-wrap items-center gap-2 ${bgCard}`}
-                      >
-                        <span className="text-xs font-bold px-2">
-                          Slide {selectedSlideIdx + 1} Fine-Tune:
-                        </span>
-                        <input
-                          type="text"
-                          value={fineTuneInput}
-                          onChange={(e) => setFineTuneInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              handleFineTuneCurrentSlide();
-                            }
-                          }}
-                          placeholder="e.g. 'Shorten the bullets' or 'Change title to Quick Review'..."
-                          className={`flex-1 min-w-[200px] px-3 py-1.5 rounded-xl text-xs border ${bgSub}`}
-                        />
-                        <button
-                          type="button"
-                          onClick={handleFineTuneCurrentSlide}
-                          disabled={
-                            !fineTuneInput.trim() ||
-                            regeneratingSlideIdx !== null
-                          }
-                          className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
-                        >
-                          <Wand2 className="w-3.5 h-3.5" />
-                          <span>Apply to Slide</span>
-                        </button>
-                        {selectedSlideIdx > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleGenerateSlideBlinkshotVisual(
-                                selectedSlideIdx
-                              )
-                            }
-                            disabled={
-                              generatingBlinkshotIdx !== null ||
-                              regeneratingSlideIdx !== null
-                            }
-                            className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-50 cursor-pointer"
-                            title="Generate a fresh BlinkShot AI visual for this slide"
-                          >
-                            {generatingBlinkshotIdx === selectedSlideIdx ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Sparkles className="w-3.5 h-3.5" />
-                            )}
-                            <span>BlinkShot Visual</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleRegenerateSingleSlide(selectedSlideIdx)
-                          }
-                          disabled={regeneratingSlideIdx !== null}
-                          className={`inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${bgSub}`}
-                          title="Re-render this slide"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>Re-render</span>
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center space-y-2 opacity-60">
-                      <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-                      <span className="text-xs">Rendering first slide...</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Bottom Thumbnail Filmstrip */}
-                <div
-                  className={`px-4 py-2.5 border-t flex items-center space-x-2.5 overflow-x-auto shrink-0 ${bgSub}`}
-                >
-                  {generatedSlides.map((s, idx) => {
-                    const selected = idx === selectedSlideIdx;
-                    return (
-                      <button
-                        key={s.page}
-                        type="button"
-                        onClick={() => setSelectedSlideIdx(idx)}
-                        className={`relative w-32 aspect-[16/9] rounded-xl overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
-                          selected
-                            ? "border-blue-600 ring-2 ring-blue-500/40 scale-[1.03]"
-                            : "border-transparent opacity-75 hover:opacity-100"
-                        }`}
-                      >
-                        <img
-                          src={s.imageDataUri}
-                          alt={`Thumbnail ${s.page}`}
-                          className="w-full h-full object-cover"
-                        />
-                        <span className="absolute bottom-1 left-1 px-1.5 py-0.2 rounded bg-black/70 text-white text-[10px] font-bold">
-                          {s.page}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Footer Export Toolbar */}
-            <div
-              className={`px-5 py-3 border-t flex flex-wrap items-center justify-between gap-3 shrink-0 ${bgSub}`}
-            >
-              <div className="flex items-center space-x-2 text-xs opacity-75">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>
-                  16:9 Widescreen &bull; Classroom-Safe (Quiz Answers Hidden) &bull;{" "}
-                  {plan.templateType === "matatag" ? "Filipino" : plan.subject}{" "}
-                  Aligned
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {generatedSlides.length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => downloadSlideBotZip(generatedSlides, plan)}
-                      className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${bgCard}`}
-                    >
-                      <FileArchive className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Download ZIP</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => downloadSlideBotPdf(generatedSlides, plan)}
-                      className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${bgCard}`}
-                    >
-                      <FileText className="w-3.5 h-3.5 text-rose-600" />
+                      <FileText className="w-3.5 h-3.5 text-blush-600" />
                       <span>Download PDF</span>
                     </button>
-                  </>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreExports(false);
+                        downloadSlideBotZip(generatedSlides, plan);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100 text-left"
+                    >
+                      <FileArchive className="w-3.5 h-3.5 text-butter-600" />
+                      <span>Download ZIP</span>
+                    </button>
+                  </div>
                 )}
-
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setIsBusy(true);
-                    setBusyLabel("Packaging editable .pptx presentation...");
-                    try {
-                      const dp =
-                        designPlan.length > 0
-                          ? designPlan
-                          : await generateStyleDesignPlan(
-                              outline,
-                              settings,
-                              plan,
-                              undefined,
-                              profile.geminiApiKey
-                            );
-                      await exportSlideBotPptx(
-                        dp,
-                        settings,
-                        plan,
-                        profile,
-                        pageMaterials,
-                        true
-                      );
-                    } finally {
-                      setIsBusy(false);
-                      setBusyLabel("");
-                    }
-                  }}
-                  disabled={isBusy || outline.length === 0}
-                  className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-all cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Editable .pptx</span>
-                </button>
               </div>
-            </div>
+            )}
+
+            <button
+              type="button"
+              onClick={async () => {
+                setIsBusy(true);
+                setBusyLabel("Packaging PowerPoint (.pptx)...");
+                try {
+                  const dp =
+                    designPlan.length > 0
+                      ? designPlan
+                      : await generateStyleDesignPlan(
+                          outline,
+                          settings,
+                          plan,
+                          undefined,
+                          profile.geminiApiKey
+                        );
+                  await exportSlideBotPptx(
+                    dp,
+                    settings,
+                    plan,
+                    profile,
+                    pageMaterials,
+                    true
+                  );
+                } finally {
+                  setIsBusy(false);
+                  setBusyLabel("");
+                }
+              }}
+              disabled={isBusy || outline.length === 0}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-xs sm:text-sm font-semibold bg-espresso-900 hover:bg-espresso-800 text-canvas shadow-xs transition-all cursor-pointer disabled:opacity-50 min-h-[46px]"
+            >
+              <Download className="w-4 h-4 text-butter-300" />
+              <span>Share / Save PowerPoint (.pptx)</span>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Per-Slide Material Upload Modal (Image or Table) */}
+      {/* Per-Slide Material Upload Modal */}
       {materialModalPage !== null && (
         <div
-          className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-60 flex items-center justify-center bg-espresso-900/50 p-4"
           onClick={() => setMaterialModalPage(null)}
         >
           <div
-            className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-xl ${bgMain}`}
+            className="w-full max-w-md rounded-3xl border border-borderMuted bg-canvas p-5 space-y-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold">
+              <h4 className="text-sm font-bold text-espresso-900">
                 Attach Material to Slide {materialModalPage + 1}
               </h4>
               <button
                 type="button"
                 onClick={() => setMaterialModalPage(null)}
-                className="opacity-60 hover:opacity-100 cursor-pointer"
+                className="p-1.5 rounded-xl text-espresso-600 hover:bg-butter-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => slideImageMatRef.current?.click()}
-                className="w-full py-3 px-4 rounded-xl border-2 border-dashed border-blue-500/50 hover:bg-blue-500/10 flex items-center justify-center space-x-2 text-xs font-semibold text-blue-600 cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4" />
-                <span>Upload Picture / Diagram (PNG, JPG, WebP)</span>
-              </button>
-              <input
-                ref={slideImageMatRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleUploadSlideMaterialImage}
-                className="hidden"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => slideImageMatRef.current?.click()}
+              className="w-full py-3 px-4 rounded-2xl border-2 border-dashed border-butter-400 bg-butter-50 hover:bg-butter-100 flex items-center justify-center gap-2 text-xs font-semibold text-espresso-900 cursor-pointer"
+            >
+              <ImageIcon className="w-4 h-4 text-butter-600" />
+              <span>Upload Picture / Diagram</span>
+            </button>
+            <input
+              ref={slideImageMatRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleUploadSlideMaterialImage}
+              className="hidden"
+            />
 
-            <div className="border-t border-inherit pt-3 space-y-2">
-              <div className="flex items-center space-x-1.5 text-xs font-semibold">
-                <TableIcon className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Or Paste Table Data (CSV / Tab-Separated)</span>
+            <div className="border-t border-borderMuted pt-3 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-espresso-800">
+                <TableIcon className="w-3.5 h-3.5 text-butter-600" />
+                <span>Or Paste Table Data (CSV)</span>
               </div>
               <input
                 type="text"
                 value={tableDraftDesc}
                 onChange={(e) => setTableDraftDesc(e.target.value)}
                 placeholder="Table title (optional)"
-                className={`w-full px-3 py-1.5 rounded-xl text-xs border ${bgSub}`}
+                className="w-full px-3 py-2 rounded-xl text-xs bg-surface border border-borderMuted"
               />
               <textarea
                 rows={4}
                 value={tableDraftText}
                 onChange={(e) => setTableDraftText(e.target.value)}
                 placeholder={"Sense Organ, Function\nEyes, Seeing\nEars, Hearing"}
-                className={`w-full px-3 py-1.5 rounded-xl text-xs border ${bgSub}`}
+                className="w-full px-3 py-2 rounded-xl text-xs bg-surface border border-borderMuted"
               />
               <button
                 type="button"
                 onClick={handleAddTableMaterial}
                 disabled={!tableDraftText.trim()}
-                className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-espresso-900 text-canvas text-xs font-semibold disabled:opacity-50"
               >
                 Embed Table on Slide {materialModalPage + 1}
               </button>
@@ -1433,32 +1341,33 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
         </div>
       )}
 
-      {/* Advanced Color, Font, Logo & Page Number Settings Modal */}
+      {/* Colors, Logo & Font Modal */}
       {showAdvancedModal && (
         <div
-          className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-60 flex items-center justify-center bg-espresso-900/50 p-4"
           onClick={() => setShowAdvancedModal(false)}
         >
           <div
-            className={`w-full max-w-lg rounded-2xl border p-5 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto ${bgMain}`}
+            className="w-full max-w-lg rounded-3xl border border-borderMuted bg-canvas p-5 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold">
-                SlideBot Advanced VI &amp; Layout Settings
+              <h4 className="text-sm font-bold text-espresso-900">
+                Slide Colors, Logo &amp; Font
               </h4>
               <button
                 type="button"
                 onClick={() => setShowAdvancedModal(false)}
-                className="opacity-60 hover:opacity-100 cursor-pointer"
+                className="p-1.5 rounded-xl text-espresso-600 hover:bg-butter-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Color Schemes */}
             <div className="space-y-2">
-              <label className="text-xs font-bold block">Color Palette</label>
+              <label className="text-xs font-bold block text-espresso-800">
+                Color Palette
+              </label>
               <div className="grid grid-cols-2 gap-2">
                 {Object.values(SLIDEBOT_COLOR_SCHEMES).map((cs) => (
                   <button
@@ -1472,14 +1381,15 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                       }))
                     }
                     className={`p-2.5 rounded-xl border text-left flex items-center justify-between cursor-pointer ${
-                      !settings.useCustomColors &&
-                      settings.colorSchemeId === cs.id
-                        ? "border-blue-600 bg-blue-600/10"
-                        : bgSub
+                      !settings.useCustomColors && settings.colorSchemeId === cs.id
+                        ? "border-espresso-900 bg-butter-200"
+                        : "border-borderMuted bg-surface"
                     }`}
                   >
-                    <span className="text-xs font-medium">{cs.name}</span>
-                    <div className="flex space-x-1">
+                    <span className="text-xs font-medium text-espresso-900">
+                      {cs.name}
+                    </span>
+                    <div className="flex gap-1">
                       {cs.colors.slice(0, 3).map((c, i) => (
                         <span
                           key={i}
@@ -1493,9 +1403,10 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
               </div>
             </div>
 
-            {/* Font Scheme */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold block">Typography</label>
+              <label className="text-xs font-bold block text-espresso-800">
+                Typography
+              </label>
               <select
                 value={settings.fontSchemeId}
                 onChange={(e) =>
@@ -1504,7 +1415,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                     fontSchemeId: e.target.value,
                   }))
                 }
-                className={`w-full px-3 py-2 rounded-xl text-xs border ${bgSub}`}
+                className="w-full px-3 py-2.5 rounded-xl text-xs bg-surface border border-borderMuted"
               >
                 {Object.values(SLIDEBOT_FONT_SCHEMES).map((fs) => (
                   <option key={fs.id} value={fs.id}>
@@ -1514,11 +1425,10 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
               </select>
             </div>
 
-            {/* Logo Position & Custom Logo Upload */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold block">
-                  School Crest / Logo Position
+                <label className="text-xs font-bold block text-espresso-800">
+                  School Crest Position
                 </label>
                 <select
                   value={settings.logoPosition}
@@ -1528,9 +1438,9 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                       logoPosition: e.target.value as LogoPosition,
                     }))
                   }
-                  className={`w-full px-3 py-2 rounded-xl text-xs border ${bgSub}`}
+                  className="w-full px-3 py-2.5 rounded-xl text-xs bg-surface border border-borderMuted"
                 >
-                  <option value="top-right">Top Right (LCCP Crest Default)</option>
+                  <option value="top-right">Top Right</option>
                   <option value="top-left">Top Left</option>
                   <option value="bottom-right">Bottom Right</option>
                   <option value="bottom-left">Bottom Left</option>
@@ -1539,8 +1449,8 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold block">
-                  Page Number Position
+                <label className="text-xs font-bold block text-espresso-800">
+                  Page Numbers
                 </label>
                 <select
                   value={settings.pageNumberPosition}
@@ -1550,7 +1460,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
                       pageNumberPosition: e.target.value as PageNumberPosition,
                     }))
                   }
-                  className={`w-full px-3 py-2 rounded-xl text-xs border ${bgSub}`}
+                  className="w-full px-3 py-2.5 rounded-xl text-xs bg-surface border border-borderMuted"
                 >
                   <option value="bottom-center">Bottom Center</option>
                   <option value="bottom-right">Bottom Right</option>
@@ -1564,11 +1474,9 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
               <button
                 type="button"
                 onClick={() => logoInputRef.current?.click()}
-                className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                className="text-xs font-semibold text-espresso-900 underline"
               >
-                {settings.logoDataUri
-                  ? "Replace Custom Logo"
-                  : "Upload Custom Logo (Optional)"}
+                {settings.logoDataUri ? "Replace Custom Logo" : "Upload Custom Logo"}
               </button>
               <input
                 ref={logoInputRef}
@@ -1581,7 +1489,7 @@ export const SlideBotWorkbenchModal: React.FC<SlideBotWorkbenchModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAdvancedModal(false)}
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-espresso-900 text-canvas text-xs font-semibold"
               >
                 Done
               </button>

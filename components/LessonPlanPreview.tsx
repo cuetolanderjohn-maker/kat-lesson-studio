@@ -41,6 +41,8 @@ import {
   RefreshCw,
   Image as ImageIcon,
   Presentation,
+  MoreHorizontal,
+  X,
 } from "lucide-react";
 import { SlideBotWorkbenchModal } from "./SlideBotWorkbenchModal";
 
@@ -92,6 +94,8 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
   const [mobileViewMode, setMobileViewMode] = useState<"cards" | "table">("cards");
   const [isPptxModalOpen, setIsPptxModalOpen] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showImageStudio, setShowImageStudio] = useState(false);
 
   useEffect(() => {
     if (externalOpenSlidesToken && externalOpenSlidesToken > 0) {
@@ -342,74 +346,108 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 relative">
           <button
             type="button"
-            onClick={() => setIsEditing(!isEditing)}
-            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all min-h-[42px] ${
+            onClick={handleDownloadDocx}
+            disabled={isDownloading}
+            className="flex-1 sm:flex-initial flex items-center justify-center space-x-1.5 px-4 py-2.5 rounded-2xl text-xs font-semibold bg-espresso-900 hover:bg-espresso-800 text-canvas shadow-xs transition-all disabled:opacity-60 min-h-[44px]"
+          >
+            {isDownloading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <FileDown className="w-4 h-4 text-butter-300" />
+            )}
+            <span>Share / Save Word</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsPptxModalOpen(true)}
+            className="flex-1 sm:flex-initial flex items-center justify-center space-x-1.5 px-4 py-2.5 rounded-2xl text-xs font-semibold bg-butter-400 hover:bg-butter-300 text-espresso-900 shadow-xs transition-all cursor-pointer min-h-[44px]"
+          >
+            <Presentation className="w-4 h-4 text-espresso-900" />
+            <span>Make Slides</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (mobileViewMode === "cards" && !isEditing) {
+                setMobileViewMode("table");
+                setIsEditing(true);
+              } else {
+                setIsEditing(!isEditing);
+              }
+            }}
+            className={`hidden sm:flex items-center space-x-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold border transition-all min-h-[44px] ${
               isEditing
-                ? "bg-butter-400 border-butter-500 text-espresso-900"
+                ? "bg-butter-200 border-butter-400 text-espresso-900"
                 : "bg-canvas hover:bg-butter-50 border-borderMuted text-espresso-900"
             }`}
           >
             {isEditing ? (
               <>
                 <Check className="w-3.5 h-3.5 text-espresso-900" />
-                <span>Done Editing</span>
+                <span>Done</span>
               </>
             ) : (
               <>
                 <Edit3 className="w-3.5 h-3.5 text-butter-600" />
-                <span>Edit Table</span>
+                <span>Edit</span>
               </>
             )}
           </button>
 
           <button
             type="button"
-            onClick={() => handleRegenerateIllustration()}
-            disabled={isGeneratingArt}
-            title="Generate a new unique lesson illustration based on the textbook page"
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-blush-50 hover:bg-blush-100 text-espresso-900 border border-blush-200 transition-colors cursor-pointer disabled:opacity-60 min-h-[42px]"
+            onClick={() => setShowMoreMenu(!showMoreMenu)}
+            className="flex items-center justify-center px-3 py-2 rounded-2xl bg-butter-100 hover:bg-butter-200 border border-borderMuted text-espresso-900 min-h-[44px] min-w-[44px]"
+            aria-label="More actions"
           >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${isGeneratingArt ? "animate-spin" : ""}`}
-            />
-            <span>New Image</span>
+            <MoreHorizontal className="w-4 h-4" />
           </button>
 
-          <button
-            type="button"
-            onClick={handlePrintPdf}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-canvas hover:bg-butter-100 text-espresso-900 border border-borderMuted transition-colors min-h-[42px]"
-          >
-            <Printer className="w-3.5 h-3.5 text-butter-600" />
-            <span>Print / PDF</span>
-          </button>
+          {showMoreMenu && (
+            <div className="absolute right-0 top-12 z-30 w-56 rounded-2xl bg-surface border border-borderMuted shadow-xl p-1.5 space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  handlePrintPdf();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100 text-left min-h-[40px]"
+              >
+                <Printer className="w-4 h-4 text-butter-600" />
+                <span>Print / Save PDF</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setIsPptxModalOpen(true)}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-butter-200 hover:bg-butter-300 text-espresso-900 border border-butter-300 transition-all cursor-pointer min-h-[42px]"
-            title="Open SlideBot AI 2.0 Workbench to generate slides, fine-tune pages, and export PPTX, PDF, or ZIP"
-          >
-            <Presentation className="w-3.5 h-3.5 text-espresso-900" />
-            <span>SlideBot Slides</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  handleRegenerateIllustration();
+                }}
+                disabled={isGeneratingArt}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100 text-left min-h-[40px] disabled:opacity-50"
+              >
+                <RefreshCw className={`w-4 h-4 text-butter-600 ${isGeneratingArt ? "animate-spin" : ""}`} />
+                <span>New Storybook Image</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={handleDownloadDocx}
-            disabled={isDownloading}
-            className="flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-espresso-900 hover:bg-espresso-800 text-canvas shadow-xs transition-all disabled:opacity-60 min-h-[42px]"
-          >
-            {isDownloading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <FileDown className="w-3.5 h-3.5 text-butter-300" />
-            )}
-            <span>Share / Save Word (.docx)</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowImageStudio(!showImageStudio);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100 text-left min-h-[40px]"
+              >
+                <ImageIcon className="w-4 h-4 text-butter-600" />
+                <span>{showImageStudio ? "Hide Image Prompt" : "Customize Illustration"}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {exportFeedback && (
@@ -426,16 +464,14 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
         profile={profile}
       />
 
-      {/* Live Gemini AI Lesson & Story Image Studio Bar */}
-      <div className="print:hidden rounded-2xl border border-amber-200/90 bg-amber-50/40 p-3.5 space-y-2.5">
+      {/* Collapsible AI Lesson & Story Image Studio Bar */}
+      {showImageStudio && (
+      <div className="print:hidden rounded-3xl border border-butter-300 bg-butter-100/75 p-4 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-2">
-            <Sparkles className="w-4 h-4 text-amber-600" />
-            <span className="text-xs font-bold text-stone-900">
-              AI Lesson &amp; Story Image Studio
-            </span>
-            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-              Free AI Illustrator &bull; No API Key
+            <Sparkles className="w-4 h-4 text-butter-600" />
+            <span className="text-xs font-bold text-espresso-900">
+              Customize Lesson Illustration
             </span>
           </div>
 
@@ -447,7 +483,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
                 setBlinkStyle(next);
                 handleRegenerateIllustration(undefined, blinkPrompt, next);
               }}
-              className="text-xs px-2.5 py-1.5 rounded-xl bg-white border border-amber-200 text-stone-800 font-medium"
+              className="text-xs px-2.5 py-1.5 rounded-xl bg-surface border border-borderMuted text-espresso-900 font-medium"
             >
               {BLINKSHOT_STYLE_SLUGS.map((slug) => (
                 <option key={slug} value={slug}>
@@ -456,15 +492,24 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
               ))}
             </select>
 
-            <label className="inline-flex items-center space-x-1.5 text-[11px] font-medium text-stone-700 cursor-pointer select-none">
+            <label className="inline-flex items-center space-x-1.5 text-[11px] font-medium text-espresso-700 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={iterativeMode}
                 onChange={(e) => setIterativeMode(e.target.checked)}
-                className="rounded border-amber-300 text-amber-600"
+                className="rounded border-butter-400 text-espresso-900"
               />
-              <span>Consistency Mode</span>
+              <span>Consistency</span>
             </label>
+
+            <button
+              type="button"
+              onClick={() => setShowImageStudio(false)}
+              className="p-1.5 rounded-xl text-espresso-600 hover:bg-butter-200"
+              aria-label="Close image prompt"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
@@ -480,7 +525,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
               }
             }}
             placeholder="Describe the lesson or story scene to generate..."
-            className="flex-1 min-w-[220px] text-xs px-3 py-2 rounded-xl bg-white border border-amber-200 text-stone-800"
+            className="flex-1 min-w-[200px] text-xs px-3 py-2.5 rounded-xl bg-surface border border-borderMuted text-espresso-900 min-h-[42px]"
           />
           <button
             type="button"
@@ -488,7 +533,7 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
               handleRegenerateIllustration(undefined, blinkPrompt, blinkStyle)
             }
             disabled={isGeneratingArt}
-            className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center space-x-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-espresso-900 hover:bg-espresso-800 text-canvas cursor-pointer disabled:opacity-60 min-h-[42px]"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isGeneratingArt ? "animate-spin" : ""}`}
@@ -497,17 +542,18 @@ export const LessonPlanPreview: React.FC<LessonPlanPreviewProps> = ({
               {isGeneratingArt
                 ? "Generating..."
                 : plan.generatedIllustrationUrl
-                ? "Regenerate Image"
-                : "Generate / Retry Image"}
+                ? "Regenerate"
+                : "Generate Image"}
             </span>
           </button>
         </div>
         {artFeedback && (
-          <p className="text-[11px] font-medium text-amber-800 px-1">
+          <p className="text-[11px] font-medium text-espresso-800 px-1">
             {artFeedback}
           </p>
         )}
       </div>
+      )}
 
       {/* Mobile Stacked Touch-Card Editor */}
       {mobileViewMode === "cards" && (

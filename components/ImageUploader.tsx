@@ -1,19 +1,21 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { UploadCloud, Camera, X, Image as ImageIcon, ZoomIn } from "lucide-react";
+import { UploadCloud, Camera, X, Image as ImageIcon, ZoomIn, FileText } from "lucide-react";
 import type { ImageInput } from "@/lib/types";
 
 interface ImageUploaderProps {
   images: ImageInput[];
   onImagesChange: (imgs: ImageInput[]) => void;
   disabled?: boolean;
+  onSwitchToText?: () => void;
 }
 
 export const ImageUploader: React.FC<ImageUploaderProps> = ({
   images,
   onImagesChange,
   disabled = false,
+  onSwitchToText,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
@@ -104,31 +106,46 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
 
   return (
     <div className="bg-surface rounded-3xl border border-borderMuted p-4 sm:p-5 shadow-butter space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-xs font-bold text-espresso-800 uppercase tracking-wider">
-            Textbook Lesson Photos
+          <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-butter-600">
+            Step 1
+          </span>
+          <h2 className="font-display text-base sm:text-lg font-semibold text-espresso-900 leading-tight">
+            Snap or add textbook pages
           </h2>
           <p className="text-xs text-espresso-600 mt-0.5">
-            Snap with your iPhone/iPad/Android camera or choose pages from Photos
+            Take a clear photo of the story, lesson, or exercises.
           </p>
         </div>
-        {images.length > 0 && (
+
+        {images.length > 0 ? (
           <span className="text-xs font-semibold text-espresso-900 bg-butter-200 px-3 py-1 rounded-full border border-butter-300 shrink-0">
             {images.length} {images.length === 1 ? "page" : "pages"}
           </span>
+        ) : (
+          onSwitchToText && (
+            <button
+              type="button"
+              onClick={onSwitchToText}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-espresso-700 hover:text-espresso-900 underline underline-offset-2 shrink-0 py-1"
+            >
+              <FileText className="w-3.5 h-3.5 text-butter-600" />
+              <span>Type text instead</span>
+            </button>
+          )
         )}
       </div>
 
-      {/* Primary Mobile Capture + Library Buttons */}
+      {/* Primary Capture + Photo Library Buttons */}
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => cameraInputRef.current?.click()}
           disabled={disabled}
-          className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-butter-400 hover:bg-butter-300 text-espresso-900 font-semibold text-xs sm:text-sm shadow-xs transition-all active:scale-[0.98] disabled:opacity-50 min-h-[48px]"
+          className="flex items-center justify-center gap-2 px-4 py-4 rounded-2xl bg-butter-400 hover:bg-butter-300 text-espresso-900 font-semibold text-sm shadow-honey transition-all active:scale-[0.98] disabled:opacity-50 min-h-[54px]"
         >
-          <Camera className="w-4 h-4 shrink-0" />
+          <Camera className="w-5 h-5 shrink-0" />
           <span>Take Photo</span>
         </button>
 
@@ -136,14 +153,14 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={disabled}
-          className="flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl bg-butter-100 hover:bg-butter-200 border border-borderMuted text-espresso-900 font-semibold text-xs sm:text-sm transition-all active:scale-[0.98] disabled:opacity-50 min-h-[48px]"
+          className="flex items-center justify-center gap-2 px-4 py-4 rounded-2xl bg-butter-100 hover:bg-butter-200 border border-borderMuted text-espresso-900 font-semibold text-sm transition-all active:scale-[0.98] disabled:opacity-50 min-h-[54px]"
         >
-          <ImageIcon className="w-4 h-4 shrink-0" />
-          <span>Photo Library</span>
+          <ImageIcon className="w-5 h-5 shrink-0" />
+          <span>Choose Photos</span>
         </button>
       </div>
 
-      {/* Drag & Drop Zone (iPad / Desktop friendly) */}
+      {/* Drag & Drop helper (hidden compact on phone when empty, visible on tablet/desktop) */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -152,79 +169,85 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
         onClick={() => !disabled && fileInputRef.current?.click()}
-        className={`relative border-2 border-dashed rounded-2xl p-4 sm:p-5 transition-all cursor-pointer flex items-center justify-center gap-3 text-center ${
+        className={`hidden sm:flex relative border-2 border-dashed rounded-2xl p-4 transition-all cursor-pointer items-center justify-center gap-3 ${
           isDragging
             ? "border-butter-500 bg-butter-100"
             : "border-borderMuted bg-canvas hover:border-butter-400 hover:bg-butter-50/70"
         } ${disabled ? "opacity-50 cursor-not-allowed" : ""}`}
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          className="hidden"
-          onChange={(e) => processFiles(e.target.files)}
-          disabled={disabled}
-        />
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={(e) => processFiles(e.target.files)}
-          disabled={disabled}
-        />
-        <div className="w-9 h-9 rounded-xl bg-butter-100 border border-borderMuted flex items-center justify-center text-espresso-900 shrink-0">
+        <div className="w-8 h-8 rounded-xl bg-butter-100 border border-borderMuted flex items-center justify-center text-espresso-900 shrink-0">
           <UploadCloud className="w-4 h-4" />
         </div>
-        <div className="text-left">
-          <p className="text-xs font-semibold text-espresso-900">
-            Drop textbook images here or tap to browse files
-          </p>
-          <p className="text-[11px] text-espresso-600">
-            Supports multi-page uploads • Auto-compressed for fast mobile scanning
-          </p>
-        </div>
+        <p className="text-xs font-medium text-espresso-700">
+          Or drag and drop multiple textbook images here
+        </p>
       </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => processFiles(e.target.files)}
+        disabled={disabled}
+      />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => processFiles(e.target.files)}
+        disabled={disabled}
+      />
 
       {/* Thumbnails */}
       {images.length > 0 && (
-        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 pt-1">
-          {images.map((img, idx) => (
-            <div
-              key={idx}
-              className="group relative aspect-[3/4] rounded-2xl overflow-hidden border border-borderMuted bg-canvas shadow-xs"
-            >
-              <img
-                src={img.base64Data}
-                alt={`Textbook page ${idx + 1}`}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-espresso-900/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+        <div className="space-y-2 pt-1">
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+            {images.map((img, idx) => (
+              <div
+                key={idx}
+                className="group relative aspect-[3/4] rounded-2xl overflow-hidden border border-borderMuted bg-canvas shadow-xs"
+              >
+                <img
+                  src={img.base64Data}
+                  alt={`Textbook page ${idx + 1}`}
+                  className="w-full h-full object-cover"
+                />
                 <button
                   type="button"
                   onClick={() => setPreviewImage(img.base64Data)}
-                  className="p-2 rounded-full bg-surface text-espresso-900 shadow"
+                  className="absolute bottom-1.5 right-1.5 p-1.5 rounded-full bg-surface/90 text-espresso-900 shadow"
                   title="Zoom"
                 >
-                  <ZoomIn className="w-4 h-4" />
+                  <ZoomIn className="w-3.5 h-3.5" />
                 </button>
+                <button
+                  type="button"
+                  onClick={() => removeImage(idx)}
+                  className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-espresso-900/80 text-canvas flex items-center justify-center shadow"
+                  title="Remove"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+                <div className="absolute bottom-1.5 left-1.5 bg-espresso-900/75 text-canvas text-[10px] font-semibold px-2 py-0.5 rounded-full">
+                  Page {idx + 1}
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => removeImage(idx)}
-                className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-espresso-900/80 text-canvas flex items-center justify-center shadow"
-                title="Remove"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-              <div className="absolute bottom-1.5 left-1.5 bg-espresso-900/75 text-canvas text-[10px] font-semibold px-2 py-0.5 rounded-full">
-                Page {idx + 1}
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
+
+          {onSwitchToText && (
+            <button
+              type="button"
+              onClick={onSwitchToText}
+              className="text-xs font-semibold text-espresso-600 hover:text-espresso-900 underline underline-offset-2"
+            >
+              Switch to typing/pasting text instead
+            </button>
+          )}
         </div>
       )}
 

@@ -46,46 +46,42 @@ import {
   Sparkles,
   Loader2,
   AlertCircle,
-  Brain,
   Camera,
   FileText,
-  Presentation,
   History,
   PlusCircle,
   BookOpen,
-  SlidersHorizontal,
   Download,
-  Zap,
-  ShieldCheck,
+  ChevronDown,
 } from "lucide-react";
 
-type MobileTab = "create" | "plan" | "slides" | "history";
+type MobileTab = "create" | "plan" | "history";
 
 function getProviderDisplayName(provider?: AIProvider): string {
   switch (provider) {
     case "groq":
-      return "Groq Vision (Lightning Fast)";
+      return "Groq Vision";
     case "free_cloud":
-      return "Zero-Key Cloud AI";
+      return "Cloud AI";
     case "openrouter":
-      return "OpenRouter Free Vision";
+      return "OpenRouter Vision";
     case "mistral":
-      return "Mistral AI Vision";
+      return "Mistral Vision";
     case "custom_openai":
-      return "Custom AI Vision";
+      return "Custom Vision";
     case "gemini":
     default:
-      return "Google Gemini Vision";
+      return "AI Vision";
   }
 }
 
 export default function HomePage() {
   const { isStandalone, canOneTapInstall, triggerInstall } = usePwaInstall();
 
-  // Smart Dual Mode: Safari Welcome vs Studio Workspace
+  // Smart Dual Mode: Browser Welcome vs Studio Workspace
   const [viewMode, setViewMode] = useState<"welcome" | "studio">("welcome");
   const [activeTab, setActiveTab] = useState<MobileTab>("create");
-  const [slidesOpenToken, setSlidesOpenToken] = useState(0);
+  const [showSampleMenu, setShowSampleMenu] = useState(false);
   const [showTabletInstallModal, setShowTabletInstallModal] = useState(false);
 
   // Modals & drawers
@@ -97,18 +93,15 @@ export default function HomePage() {
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
 
   // Generator inputs
-  const [gradeLevel, setGradeLevel] = useState<GradeLevel>("grade1");
-  const [subject, setSubject] = useState<Subject>("filipino");
+  const [gradeLevel, setGradeLevel] = useState<GradeLevel>("kinder2");
+  const [subject, setSubject] = useState<Subject>("language");
   const [weekNumber, setWeekNumber] = useState("Week 1");
   const [term, setTerm] = useState("1st Term");
   const [dateCoverage, setDateCoverage] = useState("");
   const [bookReference, setBookReference] = useState("");
   const [images, setImages] = useState<ImageInput[]>([]);
 
-  // Engine Mode: Cloud Vision AI vs Free On-Device ML
-  const [engineMode, setEngineMode] = useState<"gemini" | "builtIn">("gemini");
-
-  // Input Mode: Camera/File Upload vs Direct Text Paste
+  // Input Mode: Book Photos vs Type/Paste Text
   const [inputMode, setInputMode] = useState<"photo" | "directText">("photo");
   const [directText, setDirectText] = useState("");
 
@@ -123,7 +116,7 @@ export default function HomePage() {
   // Generated Plan
   const [currentPlan, setCurrentPlan] = useState<LessonPlan | null>(null);
 
-  // Auto-enter Studio when launched from iPhone/iPad/Android Home Screen
+  // Auto-enter Studio when launched from Home Screen or APK/IPA
   useEffect(() => {
     if (isStandalone) {
       setViewMode("studio");
@@ -299,10 +292,10 @@ export default function HomePage() {
     }
   };
 
-  // Local OCR Analysis for On-Device Machine Learning Mode
+  // On-Device OCR fallback
   const handleAnalyzeImages = async (): Promise<LearnedTextbookContent | null> => {
     if (images.length === 0) {
-      setErrorMessage("Please attach at least one photo of the lesson from the book.");
+      setErrorMessage("Please snap or add at least one textbook photo first.");
       return null;
     }
 
@@ -314,17 +307,16 @@ export default function HomePage() {
       let combinedText = "";
 
       for (let i = 0; i < images.length; i++) {
-        setProgressStatus(`Optimizing page ${i + 1} for high-fidelity reading...`);
+        setProgressStatus(`Reading textbook page ${i + 1}...`);
         const preprocessed = await preprocessTextbookImage(images[i].base64Data);
 
-        setProgressStatus(`Scanning textbook page ${i + 1} with Machine Learning OCR...`);
         let ocrText = "";
         try {
           const result = await Tesseract.recognize(preprocessed.ocrDataUrl, "fil+eng", {
             logger: (m) => {
               if (m.status === "recognizing text" && typeof m.progress === "number") {
                 setProgressStatus(
-                  `Reading page ${i + 1} (${Math.round(m.progress * 100)}%)...`
+                  `Scanning page ${i + 1} (${Math.round(m.progress * 100)}%)...`
                 );
               }
             },
@@ -335,7 +327,7 @@ export default function HomePage() {
             logger: (m) => {
               if (m.status === "recognizing text" && typeof m.progress === "number") {
                 setProgressStatus(
-                  `Reading page ${i + 1} (${Math.round(m.progress * 100)}%)...`
+                  `Scanning page ${i + 1} (${Math.round(m.progress * 100)}%)...`
                 );
               }
             },
@@ -349,11 +341,11 @@ export default function HomePage() {
       const cleanLen = combinedText.trim().replace(/\s+/g, " ").length;
       if (cleanLen < 30) {
         setScanWarning(
-          "The photo had glare or low contrast. For full fidelity, ensure the photo is well lit or switch to Cloud AI Vision."
+          "The photo had glare or low contrast. If anything looks missing, try snapping a brighter photo."
         );
       }
 
-      setProgressStatus("Extracting lesson concepts, vocabulary, and questions...");
+      setProgressStatus("Extracting lesson concepts and vocabulary...");
       const learned = analyzeTextbookText(combinedText, subject, gradeLevel);
 
       setLearnedContent(learned);
@@ -389,7 +381,7 @@ export default function HomePage() {
       );
 
       const blinkCtx = extractBlinkshotLessonContext(plan);
-      setProgressStatus("Generating wordless lesson illustration...");
+      setProgressStatus("Adding storybook illustration...");
       try {
         const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
           plan,
@@ -423,10 +415,10 @@ export default function HomePage() {
     }
   };
 
-  // Cloud AI Vision Generation (Multimodal Reading of the JPEG)
+  // Automatic Smart Mode: Cloud AI Vision -> seamless On-Device OCR fallback
   const handleGenerateCloudAI = async () => {
     if (images.length === 0) {
-      setErrorMessage("Please attach at least one photo of the lesson from the book.");
+      setErrorMessage("Please snap or add at least one textbook photo first.");
       return;
     }
 
@@ -441,14 +433,11 @@ export default function HomePage() {
     setScanWarning(null);
 
     const timer1 = setTimeout(() => {
-      setProgressStatus(`Reading story, characters, and vocabulary with ${providerName}...`);
+      setProgressStatus("Reading story, vocabulary & guide questions...");
     }, 2500);
     const timer2 = setTimeout(() => {
-      setProgressStatus("Extracting comprehension questions, grammar concepts & exercises...");
-    }, 7000);
-    const timer3 = setTimeout(() => {
-      setProgressStatus("Assembling official DepEd MATATAG / LCCP lesson plan table...");
-    }, 14000);
+      setProgressStatus("Writing DepEd MATATAG / LCCP lesson plan...");
+    }, 7500);
 
     const callStartTime = Date.now();
     const traceId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -465,7 +454,7 @@ export default function HomePage() {
     );
 
     try {
-      setProgressStatus(`Analyzing textbook photo with ${providerName}...`);
+      setProgressStatus(`Scanning textbook page(s) with ${providerName}...`);
 
       let plan: LessonPlan;
 
@@ -483,8 +472,8 @@ export default function HomePage() {
           profile: activeProfile,
         });
       } catch (cloudErr: unknown) {
-        console.warn(`[Client AI] Direct cloud execution failed with ${providerName}:`, cloudErr);
-        setProgressStatus("Cloud model busy — switching to built-in Machine Learning engine...");
+        console.warn(`[Client AI] Cloud execution fell back to offline OCR:`, cloudErr);
+        setProgressStatus("Using offline textbook reader...");
         const learned = await handleAnalyzeImages();
         if (learned) {
           plan = generatePlanFromExtractedText(
@@ -500,7 +489,7 @@ export default function HomePage() {
             activeProfile
           );
           setScanWarning(
-            `Notice: ${providerName} was rate-limited or busy, so your official lesson plan was seamlessly generated using the built-in Machine Learning engine.`
+            "Generated using offline textbook mode because cloud AI was busy or offline."
           );
         } else {
           throw cloudErr;
@@ -509,10 +498,9 @@ export default function HomePage() {
 
       clearTimeout(timer1);
       clearTimeout(timer2);
-      clearTimeout(timer3);
 
       const blinkCtx = extractBlinkshotLessonContext(plan);
-      setProgressStatus("Generating wordless lesson illustration...");
+      setProgressStatus("Adding storybook illustration...");
       try {
         const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
           plan,
@@ -551,10 +539,9 @@ export default function HomePage() {
     } catch (err: unknown) {
       clearTimeout(timer1);
       clearTimeout(timer2);
-      clearTimeout(timer3);
       console.error("Cloud AI generation failed:", err);
       const msg =
-        err instanceof Error ? err.message : `Failed to generate plan with ${providerName}.`;
+        err instanceof Error ? err.message : `Could not read textbook photo.`;
 
       reportTelemetry(
         "error",
@@ -568,12 +555,11 @@ export default function HomePage() {
       );
 
       setErrorMessage(
-        `${msg} — Please verify your internet connection, ensure the textbook photo is clear and well-lit, or switch to On-Device ML OCR.`
+        `${msg} — Please make sure the textbook page is bright and clear, or try typing the lesson text instead.`
       );
     } finally {
       clearTimeout(timer1);
       clearTimeout(timer2);
-      clearTimeout(timer3);
       setIsGenerating(false);
       setProgressStatus("");
     }
@@ -588,15 +574,13 @@ export default function HomePage() {
       const learned = analyzeTextbookText(directText, subject, gradeLevel);
       setLearnedContent(learned);
       await handleGenerateFromLearned(learned);
-    } else {
-      if (engineMode === "gemini") {
-        await handleGenerateCloudAI();
-      } else {
-        const learned = await handleAnalyzeImages();
-        if (learned) {
-          await handleGenerateFromLearned(learned);
-        }
+    } else if (profile.forceOfflineOcr) {
+      const learned = await handleAnalyzeImages();
+      if (learned) {
+        await handleGenerateFromLearned(learned);
       }
+    } else {
+      await handleGenerateCloudAI();
     }
   };
 
@@ -609,6 +593,7 @@ export default function HomePage() {
       | "k2_science"
       | "k2_rve"
   ) => {
+    setShowSampleMenu(false);
     let selectedSample: LessonPlan;
     switch (type) {
       case "g1_filipino":
@@ -690,16 +675,6 @@ export default function HomePage() {
     );
   }
 
-  const handleOpenSlidesTab = () => {
-    if (!currentPlan) {
-      setCurrentPlan(sampleMatatagPlan);
-    }
-    setActiveTab("plan");
-    setTimeout(() => {
-      setSlidesOpenToken((n) => n + 1);
-    }, 60);
-  };
-
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-espresso-900">
       <Header
@@ -718,7 +693,7 @@ export default function HomePage() {
         onTriggerInstall={triggerInstall}
       />
 
-      {/* Main Responsive Workspace (iPhone Tabs + iPad 2-Pane Split Rail) */}
+      {/* Main Responsive Workspace */}
       <div className="flex-1 flex max-w-[1440px] w-full mx-auto">
         {/* iPad / Tablet / Desktop Left Icon Rail */}
         <aside className="no-print hidden md:flex flex-col items-center gap-2.5 w-20 shrink-0 py-6 px-2 border-r border-borderMuted bg-butter-100/45">
@@ -732,7 +707,7 @@ export default function HomePage() {
             }`}
           >
             <PlusCircle className="w-5 h-5" />
-            <span>Studio</span>
+            <span>Create</span>
           </button>
 
           <button
@@ -750,20 +725,11 @@ export default function HomePage() {
 
           <button
             type="button"
-            onClick={handleOpenSlidesTab}
-            className="w-14 py-2.5 rounded-2xl flex flex-col items-center gap-1 text-[11px] font-semibold text-espresso-700 hover:bg-butter-100 transition-all"
-          >
-            <Presentation className="w-5 h-5" />
-            <span>Slides</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setIsHistoryOpen(true)}
             className="w-14 py-2.5 rounded-2xl flex flex-col items-center gap-1 text-[11px] font-semibold text-espresso-700 hover:bg-butter-100 transition-all"
           >
             <History className="w-5 h-5" />
-            <span>Saved</span>
+            <span>History</span>
           </button>
 
           {!isStandalone && (
@@ -795,10 +761,10 @@ export default function HomePage() {
             </div>
           )}
 
-          {/* Create + Plan Split Layout (iPad/Desktop side-by-side; iPhone switches via tabs) */}
+          {/* Create + Plan Split Layout */}
           {activeTab !== "history" && (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-              {/* Left Pane: Capture & Configuration */}
+              {/* Left Pane: Guided 1-2-3 Create Flow */}
               <section
                 className={`no-print space-y-4 ${
                   activeTab === "plan"
@@ -806,102 +772,76 @@ export default function HomePage() {
                     : "block md:col-span-5 lg:col-span-4"
                 }`}
               >
-                {/* Quick Engine & Input Mode Card */}
-                <div className="bg-surface rounded-3xl border border-borderMuted p-4 shadow-butter space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-espresso-800 flex items-center gap-1.5">
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-butter-600" />
-                      <span>Scanner Engine</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-espresso-700 bg-butter-100 px-2.5 py-0.5 rounded-full">
-                      <ShieldCheck className="w-3 h-3 text-butter-600" />
-                      <span>Built-In AI</span>
-                    </span>
-                  </div>
+                {/* Compact Header + Try a Sample Dropdown */}
+                <div className="flex items-center justify-between gap-2 px-1 relative">
+                  <h2 className="font-display text-lg font-semibold text-espresso-900">
+                    New Lesson Plan
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowSampleMenu(!showSampleMenu)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-butter-100 hover:bg-butter-200 border border-borderMuted text-espresso-900 min-h-[34px]"
+                  >
+                    <span>Try a Sample</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
 
-                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-butter-100/70 rounded-2xl border border-borderMuted">
-                    <button
-                      type="button"
-                      onClick={() => setEngineMode("gemini")}
-                      className={`py-2.5 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all min-h-[42px] ${
-                        engineMode === "gemini"
-                          ? "bg-espresso-900 text-canvas shadow-xs"
-                          : "text-espresso-700"
-                      }`}
-                    >
-                      <Zap className="w-3.5 h-3.5 text-butter-300" />
-                      <span>Cloud Vision</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEngineMode("builtIn")}
-                      className={`py-2.5 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all min-h-[42px] ${
-                        engineMode === "builtIn"
-                          ? "bg-espresso-900 text-canvas shadow-xs"
-                          : "text-espresso-700"
-                      }`}
-                    >
-                      <Brain className="w-3.5 h-3.5 text-butter-300" />
-                      <span>Offline OCR</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-canvas rounded-2xl border border-borderMuted">
-                    <button
-                      type="button"
-                      onClick={() => setInputMode("photo")}
-                      className={`py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all min-h-[40px] ${
-                        inputMode === "photo"
-                          ? "bg-butter-400 text-espresso-900 shadow-2xs"
-                          : "text-espresso-600"
-                      }`}
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>Book Photos</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInputMode("directText")}
-                      className={`py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all min-h-[40px] ${
-                        inputMode === "directText"
-                          ? "bg-butter-400 text-espresso-900 shadow-2xs"
-                          : "text-espresso-600"
-                      }`}
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>Paste Text</span>
-                    </button>
-                  </div>
+                  {showSampleMenu && (
+                    <div className="absolute right-0 top-10 z-30 w-48 rounded-2xl bg-surface border border-borderMuted shadow-xl p-1.5 space-y-1">
+                      {(
+                        [
+                          { id: "g1_filipino", label: "Grade 1 Filipino" },
+                          { id: "k2_filipino", label: "Kinder 2 Filipino" },
+                          { id: "k2_language", label: "Kinder 2 Language" },
+                          { id: "k2_science", label: "Kinder 2 Science" },
+                          { id: "k2_math", label: "Kinder 2 Math" },
+                          { id: "k2_rve", label: "Kinder 2 RVE" },
+                        ] as const
+                      ).map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => handleLoadSample(s.id)}
+                          disabled={isGenerating}
+                          className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-espresso-900 hover:bg-butter-100 transition-colors"
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                <SelectorBar
-                  gradeLevel={gradeLevel}
-                  subject={subject}
-                  weekNumber={weekNumber}
-                  term={term}
-                  dateCoverage={dateCoverage}
-                  bookReference={bookReference}
-                  onChangeGrade={handleSelectGradeLevel}
-                  onChangeSubject={handleSelectSubject}
-                  onChangeWeekNumber={setWeekNumber}
-                  onChangeTerm={setTerm}
-                  onChangeDateCoverage={setDateCoverage}
-                  onChangeBookReference={setBookReference}
-                />
-
+                {/* STEP 1: SNAP OR TYPE TEXTBOOK */}
                 {inputMode === "photo" ? (
                   <ImageUploader
                     images={images}
                     onImagesChange={setImages}
                     disabled={isGenerating || isAnalyzing}
+                    onSwitchToText={() => setInputMode("directText")}
                   />
                 ) : (
-                  <div className="bg-surface rounded-3xl border border-borderMuted p-4 sm:p-5 shadow-butter space-y-2.5">
-                    <label className="text-xs font-bold uppercase tracking-wider text-espresso-800 block">
-                      Paste Textbook Story or Notes
-                    </label>
+                  <div className="bg-surface rounded-3xl border border-borderMuted p-4 sm:p-5 shadow-butter space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-butter-600">
+                          Step 1
+                        </span>
+                        <h3 className="font-display text-base font-semibold text-espresso-900">
+                          Type or paste lesson text
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setInputMode("photo")}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-espresso-700 underline underline-offset-2 shrink-0 py-1"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-butter-600" />
+                        <span>Use camera instead</span>
+                      </button>
+                    </div>
                     <textarea
-                      rows={6}
+                      rows={5}
                       value={directText}
                       onChange={(e) => setDirectText(e.target.value)}
                       placeholder="Paste story text, vocabulary words, or guide questions from the lesson..."
@@ -909,6 +849,26 @@ export default function HomePage() {
                     />
                   </div>
                 )}
+
+                {/* STEP 2: GRADE & SUBJECT (+ COLLAPSED OPTIONAL DETAILS) */}
+                <SelectorBar
+                  gradeLevel={gradeLevel}
+                  subject={subject}
+                  weekNumber={weekNumber}
+                  term={term}
+                  dateCoverage={dateCoverage}
+                  bookReference={bookReference}
+                  forceOfflineOcr={Boolean(profile.forceOfflineOcr)}
+                  onChangeGrade={handleSelectGradeLevel}
+                  onChangeSubject={handleSelectSubject}
+                  onChangeWeekNumber={setWeekNumber}
+                  onChangeTerm={setTerm}
+                  onChangeDateCoverage={setDateCoverage}
+                  onChangeBookReference={setBookReference}
+                  onToggleForceOffline={(val) =>
+                    handleSaveProfile({ ...profile, forceOfflineOcr: val })
+                  }
+                />
 
                 {learnedContent && (
                   <LearnedInsightsCard
@@ -919,7 +879,7 @@ export default function HomePage() {
                   />
                 )}
 
-                {/* Status, Warnings, Errors */}
+                {/* Progress / Warnings / Errors */}
                 {progressStatus && (
                   <div className="p-3.5 rounded-2xl bg-butter-100 border border-butter-300 flex items-center gap-2.5 text-xs font-semibold text-espresso-900">
                     <Loader2 className="w-4 h-4 animate-spin text-butter-600 shrink-0" />
@@ -941,55 +901,36 @@ export default function HomePage() {
                   </div>
                 )}
 
-                {/* Desktop / Tablet Primary Generate CTA */}
-                <div className="hidden md:block">
+                {/* STEP 3: PRIMARY CREATE BUTTON (Cleanly in flow, never overlaps content) */}
+                <div className="bg-surface rounded-3xl border border-borderMuted p-4 shadow-butter space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-butter-600">
+                      Step 3
+                    </span>
+                    <span className="text-[11px] text-espresso-600">
+                      {profile.forceOfflineOcr
+                        ? "Offline OCR mode"
+                        : "Auto AI + offline fallback"}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={handlePrimaryGenerate}
                     disabled={isGenerating || isAnalyzing}
-                    className="w-full py-4 px-5 rounded-2xl bg-butter-400 hover:bg-butter-300 text-espresso-900 font-semibold text-sm shadow-honey flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 min-h-[52px]"
+                    className="w-full py-4 px-5 rounded-2xl bg-espresso-900 hover:bg-espresso-800 text-canvas font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 min-h-[54px]"
                   >
                     {isGenerating || isAnalyzing ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Creating Lesson Plan...</span>
+                        <Loader2 className="w-4 h-4 animate-spin text-butter-300" />
+                        <span>{progressStatus || "Creating Lesson Plan..."}</span>
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-4 h-4" />
-                        <span>Generate Lesson Plan</span>
+                        <Sparkles className="w-4 h-4 text-butter-300" />
+                        <span>Create Lesson Plan</span>
                       </>
                     )}
                   </button>
-                </div>
-
-                {/* Quick Sample Templates */}
-                <div className="bg-surface rounded-3xl border border-borderMuted p-4 shadow-butter space-y-2.5">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-espresso-700">
-                    Quick Sample Templates
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        { id: "g1_filipino", label: "G1 Filipino" },
-                        { id: "k2_filipino", label: "K2 Filipino" },
-                        { id: "k2_language", label: "K2 Language" },
-                        { id: "k2_science", label: "K2 Science" },
-                        { id: "k2_math", label: "K2 Math" },
-                        { id: "k2_rve", label: "K2 RVE" },
-                      ] as const
-                    ).map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => handleLoadSample(s.id)}
-                        disabled={isGenerating}
-                        className="px-3 py-1.5 rounded-full text-xs font-semibold bg-butter-100 hover:bg-butter-200 text-espresso-900 border border-borderMuted transition-colors min-h-[34px]"
-                      >
-                        {s.label}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               </section>
 
@@ -1008,7 +949,6 @@ export default function HomePage() {
                     onUpdatePlan={handleUpdateCurrentPlan}
                     attachedImages={images}
                     onOpenSettings={() => setIsSettingsOpen(true)}
-                    externalOpenSlidesToken={slidesOpenToken}
                   />
                 ) : (
                   <div className="rounded-3xl bg-butter-100/60 border border-dashed border-butter-400 p-8 sm:p-14 text-center space-y-5">
@@ -1017,26 +957,33 @@ export default function HomePage() {
                     </div>
                     <div className="max-w-md mx-auto space-y-2">
                       <h2 className="font-display text-2xl font-semibold text-espresso-900">
-                        Your lesson plan canvas appears here
+                        No lesson plan opened yet
                       </h2>
                       <p className="text-sm text-espresso-600 leading-relaxed">
-                        Snap textbook pages on the left or tap a sample template below to preview, edit, generate SlideBot decks, and export ready Word (.docx) files.
+                        Snap textbook pages on the Create tab, or load a sample lesson plan below to preview editing, Word export, and SlideBot slides.
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("create")}
+                        className="md:hidden px-4 py-2.5 rounded-2xl bg-butter-400 text-espresso-900 text-xs font-semibold min-h-[44px]"
+                      >
+                        Go to Create
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleLoadSample("g1_filipino")}
-                        className="px-4 py-2.5 rounded-2xl bg-espresso-900 text-canvas text-xs font-semibold min-h-[42px]"
+                        className="px-4 py-2.5 rounded-2xl bg-espresso-900 text-canvas text-xs font-semibold min-h-[44px]"
                       >
-                        Load Grade 1 Filipino Sample
+                        Grade 1 Filipino Sample
                       </button>
                       <button
                         type="button"
                         onClick={() => handleLoadSample("k2_language")}
-                        className="px-4 py-2.5 rounded-2xl bg-butter-400 text-espresso-900 text-xs font-semibold min-h-[42px]"
+                        className="px-4 py-2.5 rounded-2xl bg-butter-400 text-espresso-900 text-xs font-semibold min-h-[44px]"
                       >
-                        Load Kinder 2 Language Sample
+                        Kinder 2 Language Sample
                       </button>
                     </div>
                   </div>
@@ -1047,39 +994,13 @@ export default function HomePage() {
         </main>
       </div>
 
-      {/* Mobile Sticky Generate Bar (only on Create tab) */}
-      {activeTab === "create" && (
-        <div className="no-print md:hidden fixed bottom-[calc(4.4rem+env(safe-area-inset-bottom))] left-0 right-0 z-30 px-4 pointer-events-none">
-          <div className="max-w-lg mx-auto pointer-events-auto">
-            <button
-              type="button"
-              onClick={handlePrimaryGenerate}
-              disabled={isGenerating || isAnalyzing}
-              className="w-full py-3.5 px-5 rounded-2xl bg-butter-400 hover:bg-butter-300 text-espresso-900 font-semibold text-sm shadow-honey border border-butter-500/40 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60 min-h-[50px]"
-            >
-              {isGenerating || isAnalyzing ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>{progressStatus || "Creating Lesson Plan..."}</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" />
-                  <span>Generate Lesson Plan</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Mobile Bottom Tab Bar (iPhone & Android Phones) */}
+      {/* Clean 3-Tab Bottom Navigation Bar (iPhone & Android Phones) */}
       <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-40 bg-butter-100/95 backdrop-blur-xl border-t border-borderMuted pb-safe">
-        <div className="grid grid-cols-4 gap-1 px-2 pt-1.5 pb-1">
+        <div className="grid grid-cols-3 gap-2 px-4 pt-1.5 pb-1">
           <button
             type="button"
             onClick={() => setActiveTab("create")}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold min-h-[48px] transition-colors ${
+            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold min-h-[50px] transition-colors ${
               activeTab === "create"
                 ? "bg-butter-400 text-espresso-900"
                 : "text-espresso-600"
@@ -1092,7 +1013,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={() => setActiveTab("plan")}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold min-h-[48px] transition-colors relative ${
+            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold min-h-[50px] transition-colors relative ${
               activeTab === "plan"
                 ? "bg-butter-400 text-espresso-900"
                 : "text-espresso-600"
@@ -1101,23 +1022,14 @@ export default function HomePage() {
             <FileText className="w-5 h-5" />
             <span>Plan</span>
             {currentPlan && (
-              <span className="w-2 h-2 rounded-full bg-espresso-900 absolute top-2 right-5" />
+              <span className="w-2 h-2 rounded-full bg-espresso-900 absolute top-2 right-8" />
             )}
           </button>
 
           <button
             type="button"
-            onClick={handleOpenSlidesTab}
-            className="py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold min-h-[48px] text-espresso-600 hover:bg-butter-200/60 transition-colors"
-          >
-            <Presentation className="w-5 h-5" />
-            <span>Slides</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveTab("history")}
-            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold min-h-[48px] transition-colors ${
+            className={`py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-xs font-semibold min-h-[50px] transition-colors ${
               activeTab === "history"
                 ? "bg-butter-400 text-espresso-900"
                 : "text-espresso-600"

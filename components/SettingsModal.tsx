@@ -224,6 +224,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
             </div>
+
+            <label className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-butter-50 border border-borderMuted cursor-pointer">
+              <div>
+                <span className="text-xs font-semibold text-espresso-900 block">
+                  Force Offline OCR Only (Advanced)
+                </span>
+                <span className="text-[11px] text-espresso-600">
+                  Leave off for automatic Cloud Vision + offline OCR fallback.
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(formData.forceOfflineOcr)}
+                onChange={(e) =>
+                  setFormData({ ...formData, forceOfflineOcr: e.target.checked })
+                }
+                className="w-4 h-4 accent-espresso-900"
+              />
+            </label>
           </div>
 
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-borderMuted">

@@ -35,6 +35,7 @@ export interface TeacherProfile {
   customApiKey?: string;
   customModel?: string;
   togetherApiKey?: string;
+  forceOfflineOcr?: boolean;
 }
 
 /**
