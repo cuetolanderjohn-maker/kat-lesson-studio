@@ -1,4 +1,7 @@
 import { saveAs } from "file-saver";
+import { Capacitor } from "@capacitor/core";
+import { Filesystem, Directory } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 import type { LessonPlan, TeacherProfile } from "./types";
 import { generateMatatagDocx, generateLccpDocx } from "./docxGenerator";
 import {
@@ -20,6 +23,19 @@ export function isTouchMobileOrTablet(): boolean {
   return isIOS || isAndroid;
 }
 
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || "");
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Failed to encode file for mobile share"));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function shareOrDownloadBlob(
   blob: Blob,
   fileName: string,
@@ -27,6 +43,32 @@ export async function shareOrDownloadBlob(
   title?: string,
   preferShareSheet = true
 ): Promise<ShareOrDownloadResult> {
+  // Inside native Android .apk or iOS .ipa via Capacitor
+  if (typeof window !== "undefined" && Capacitor.isNativePlatform()) {
+    try {
+      const base64Data = await blobToBase64(blob);
+      const written = await Filesystem.writeFile({
+        path: fileName,
+        data: base64Data,
+        directory: Directory.Cache,
+      });
+      await Share.share({
+        title: title || fileName,
+        text: `${title || fileName} from Kat's Studio`,
+        url: written.uri,
+        dialogTitle: "Save or Share File",
+      });
+      return "shared";
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes("cancel")) {
+        return "cancelled";
+      }
+      console.warn("[ShareExport] Capacitor native share fallback:", err);
+    }
+  }
+
+  // Mobile browser / PWA Web Share API
   if (
     preferShareSheet &&
     typeof navigator !== "undefined" &&
