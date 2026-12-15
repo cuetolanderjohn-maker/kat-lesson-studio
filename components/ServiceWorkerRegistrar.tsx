@@ -28,12 +28,28 @@ export function ServiceWorkerRegistrar() {
     if ("serviceWorker" in navigator && !Capacitor.isNativePlatform()) {
       const swUrl = withBasePath("/sw.js");
       const scope = withBasePath("/");
+      let refreshed = false;
+
+      const onControllerChange = () => {
+        if (refreshed) return;
+        refreshed = true;
+        window.location.reload();
+      };
+
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
 
       navigator.serviceWorker
-        .register(swUrl, { scope })
+        .register(swUrl, { scope, updateViaCache: "none" })
+        .then((registration) => {
+          void registration.update().catch(() => {});
+        })
         .catch((err) => {
           console.warn("[PWA] Service worker registration skipped:", err);
         });
+
+      return () => {
+        navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      };
     }
   }, []);
 

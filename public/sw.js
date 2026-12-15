@@ -1,4 +1,4 @@
-const CACHE_NAME = "kat-studio-shell-v2";
+const CACHE_NAME = "kat-studio-shell-v3";
 
 const NETWORK_ONLY_HOSTS = [
   "workers.dev",
@@ -40,7 +40,7 @@ self.addEventListener("fetch", (event) => {
 
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
-  // Never cache live AI vision, image generation, or telemetry endpoints
+  // Never cache live AI vision, backend proxy, image generation, or telemetry endpoints
   if (
     url.origin !== self.location.origin ||
     NETWORK_ONLY_HOSTS.some((host) => url.hostname.includes(host)) ||
@@ -49,7 +49,31 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static app shell & assets on same origin
+  // Network-First for HTML navigations so users always get the latest secured release immediately
+  if (request.mode === "navigate" || request.destination === "document") {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        try {
+          const fresh = await fetch(request, { cache: "no-cache" });
+          if (fresh && fresh.status === 200 && fresh.type === "basic") {
+            cache.put(request, fresh.clone()).catch(() => {});
+          }
+          return fresh;
+        } catch {
+          const cached = await cache.match(request);
+          if (cached) return cached;
+          const scopeUrl = self.registration ? self.registration.scope : "./";
+          const fallback = await cache.match(scopeUrl);
+          if (fallback) return fallback;
+          return new Response("Offline", { status: 503, statusText: "Offline" });
+        }
+      })()
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for static assets on same origin
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
@@ -71,12 +95,6 @@ self.addEventListener("fetch", (event) => {
       const networkResponse = await networkFetch;
       if (networkResponse) {
         return networkResponse;
-      }
-
-      if (request.mode === "navigate") {
-        const scopeUrl = self.registration ? self.registration.scope : "./";
-        const fallback = await cache.match(scopeUrl);
-        if (fallback) return fallback;
       }
 
       return new Response("Offline", { status: 503, statusText: "Offline" });
