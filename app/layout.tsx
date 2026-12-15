@@ -20,7 +20,7 @@ const CONTENT_SECURITY_POLICY = [
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: blob: https://*.hf.space https://image.pollinations.ai https://*.r2.cloudflarestorage.com",
+  "img-src 'self' data: blob: https://*.hf.space https://image.pollinations.ai https://*.r2.cloudflarestorage.com https://picsum.photos https://fastly.picsum.photos",
   `connect-src 'self' ${configuredApiOrigin ? `${configuredApiOrigin} ` : ""}http://127.0.0.1:8787 http://localhost:8787 https://*.workers.dev https://*.vercel.app https://*.hf.space https://image.pollinations.ai https://aihorde.net https://cdn.jsdelivr.net https://unpkg.com`,
   "worker-src 'self' blob:",
   "object-src 'none'",
