@@ -4,7 +4,7 @@ import { jsPDF } from "jspdf";
 import { saveAs } from "file-saver";
 import type { LessonPlan, TeacherProfile } from "./types";
 import { LCCP_CREST_BASE64 } from "./schoolLogos";
-import { getInternalGeminiKey } from "./sampleData";
+import { postBackendJson } from "./apiClient";
 import { extractBlinkshotLessonContext } from "./blinkshotGenerator";
 
 export type SlideBotStage =
@@ -354,19 +354,7 @@ const GEMINI_TEXT_MODELS = [
   "gemini-flash-latest",
 ];
 
-const GEMINI_IMAGE_MODELS = [
-  "gemini-3-pro-image-preview",
-  "gemini-2.5-flash-image",
-  "gemini-3.1-flash-image-preview",
-];
-
-function resolveApiKey(customKey?: string): string {
-  const envKey =
-    typeof process !== "undefined"
-      ? process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY
-      : undefined;
-  return (customKey || envKey || getInternalGeminiKey()).trim();
-}
+// Upstream Gemini models and API keys live exclusively on the backend proxy.
 
 export function stripAnswerHints(text: string): string {
   return text
@@ -552,48 +540,21 @@ function parseJsonBlock<T>(raw: string): T | null {
 
 async function callGeminiText(
   prompt: string,
-  apiKey: string,
   inlineImage?: { mimeType: string; base64: string }
 ): Promise<string | null> {
-  if (!apiKey) return null;
-  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-  if (inlineImage) {
-    parts.push({
-      inline_data: {
-        mime_type: inlineImage.mimeType,
-        data: inlineImage.base64,
+  try {
+    const data = await postBackendJson<{ text?: string }>(
+      "/api/ai/slide-text",
+      {
+        prompt,
+        ...(inlineImage ? { inlineImage } : {}),
       },
-    });
+      20_000
+    );
+    return data?.text?.trim() || null;
+  } catch {
+    return null;
   }
-
-  for (const model of GEMINI_TEXT_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(15000),
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              temperature: 0.4,
-            },
-          }),
-        }
-      );
-      if (!res.ok) continue;
-      const data = await res.json();
-      const textParts = (data?.candidates?.[0]?.content?.parts || [])
-        .map((p: { text?: string }) => p.text || "")
-        .join("");
-      if (textParts.trim()) return textParts.trim();
-    } catch {
-      // try next model
-    }
-  }
-  return null;
 }
 
 export function getDefaultPresetForPlan(_plan: LessonPlan): string {
@@ -645,12 +606,11 @@ export function getEffectiveColorScheme(
  */
 export async function analyzeTemplateDesign(
   imageDataUri: string,
-  customApiKey?: string
+  _customApiKey?: string
 ): Promise<TemplateAnalysis | null> {
   const match = imageDataUri.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
   if (!match) return null;
   const [, mimeType, base64] = match;
-  const apiKey = resolveApiKey(customApiKey);
 
   const prompt = `You are an expert presentation template analyst.
 Analyze the attached slide template image and return ONLY valid JSON with this exact schema:
@@ -685,7 +645,7 @@ Analyze the attached slide template image and return ONLY valid JSON with this e
   "style_summary": "One-sentence summary of the overall slide template style"
 }`;
 
-  const raw = await callGeminiText(prompt, apiKey, { mimeType, base64 });
+  const raw = await callGeminiText(prompt, { mimeType, base64 });
   if (!raw) return null;
   return parseJsonBlock<TemplateAnalysis>(raw);
 }
@@ -1324,9 +1284,8 @@ export async function refineOutlineWithAI(
   feedback: string,
   plan: LessonPlan,
   pageCount?: number,
-  customApiKey?: string
+  _customApiKey?: string
 ): Promise<SlideBotOutlinePage[]> {
-  const apiKey = resolveApiKey(customApiKey);
   const isFilipino = plan.templateType === "matatag";
   const ctx = extractBlinkshotLessonContext(plan);
   const langRule = isFilipino
@@ -1366,7 +1325,7 @@ ${JSON.stringify(
 Teacher Feedback / Instructions:
 ${feedback}`;
 
-  const raw = await callGeminiText(prompt, apiKey);
+  const raw = await callGeminiText(prompt);
   const parsed = raw
     ? parseJsonBlock<{ pages: SlideBotOutlinePage[] }>(raw)
     : null;
@@ -1402,10 +1361,9 @@ ${feedback}`;
 export async function polishOutlineForStudentsWithAI(
   currentOutline: SlideBotOutlinePage[],
   plan: LessonPlan,
-  customApiKey?: string
+  _customApiKey?: string
 ): Promise<SlideBotOutlinePage[]> {
-  const apiKey = resolveApiKey(customApiKey);
-  if (!apiKey || currentOutline.length === 0) return currentOutline;
+  if (currentOutline.length === 0) return currentOutline;
 
   const isFilipino = plan.templateType === "matatag";
   const ctx = extractBlinkshotLessonContext(plan);
@@ -1436,7 +1394,7 @@ ${JSON.stringify(
   }))
 )}`;
 
-  const raw = await callGeminiText(prompt, apiKey);
+  const raw = await callGeminiText(prompt);
   const parsed = raw
     ? parseJsonBlock<{
         pages: Array<{ page?: number; title?: string; content?: string }>;
@@ -1594,7 +1552,6 @@ export async function generateStyleDesignPlan(
     return basePages;
   }
 
-  const apiKey = resolveApiKey(customApiKey);
   const aiPrompt = `You are SlideBot AI's visual presentation director.
 Refine the per-page visual design concepts and slide prompts based on the teacher's style feedback.
 Palette: background ${scheme.background}, primary ${scheme.primary}, secondary ${scheme.secondary}.
@@ -1615,7 +1572,7 @@ Teacher Style Feedback:
 ${feedback}
 (${plan.templateType === "matatag" ? "Filipino lesson" : plan.subject})`;
 
-  const raw = await callGeminiText(aiPrompt, apiKey);
+  const raw = await callGeminiText(aiPrompt);
   const parsed = raw
     ? parseJsonBlock<{
         pages: Array<{ page: number; designConcept?: string; prompt?: string }>;
@@ -2701,60 +2658,32 @@ export async function generateSlideBotSlideImage(
   settings: SlideBotSettings,
   planIllustrationUri?: string,
   materials: PageMaterial[] = [],
-  customApiKey?: string
+  _customApiKey?: string
 ): Promise<SlideBotGeneratedSlide> {
-  const apiKey = resolveApiKey(customApiKey);
-
-  // Only invoke Gemini Multimodal Slide Image API when user explicitly uploaded a Master Template AND supplied a custom key
-  if (settings.templateDataUri && customApiKey && customApiKey.trim().length > 10) {
-    const parts: Array<Record<string, unknown>> = [
-      {
-        text: `${designPage.prompt}\n\nSTRICT RULES: 16:9 widescreen presentation slide. Title: "${designPage.title}". Points: ${designPage.bullets.join(" | ")}. High legibility, zero gibberish text.`,
-      },
-    ];
-
-    if (settings.templateDataUri) {
-      const m = settings.templateDataUri.match(
-        /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/
-      );
-      if (m) {
-        parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
-      }
-    }
-
-    for (const model of GEMINI_IMAGE_MODELS) {
+  // When user uploaded a Master Template image, request AI slide rendering via secured backend proxy
+  if (settings.templateDataUri) {
+    const m = settings.templateDataUri.match(
+      /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/
+    );
+    if (m) {
       try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        const res = await postBackendJson<{ dataUri?: string }>(
+          "/api/ai/slide-image",
           {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: AbortSignal.timeout(25000),
-            body: JSON.stringify({
-              contents: [{ parts }],
-              generationConfig: {
-                responseModalities: ["TEXT", "IMAGE"],
-              },
-            }),
-          }
+            prompt: `${designPage.prompt}\n\nSTRICT RULES: 16:9 widescreen presentation slide. Title: "${designPage.title}". Points: ${designPage.bullets.join(" | ")}. High legibility, zero gibberish text.`,
+            templateImage: { mimeType: m[1], base64: m[2] },
+          },
+          28_000
         );
-        if (res.ok) {
-          const data = await res.json();
-          const imgPart = (data?.candidates?.[0]?.content?.parts || []).find(
-            (p: { inlineData?: { data?: string; mimeType?: string } }) =>
-              p.inlineData?.data
-          );
-          if (imgPart?.inlineData?.data) {
-            const mime = imgPart.inlineData.mimeType || "image/png";
-            return {
-              page: designPage.page,
-              theme: designPage.theme,
-              title: designPage.title,
-              imageDataUri: `data:${mime};base64,${imgPart.inlineData.data}`,
-              source: "gemini-image",
-              timestamp: Date.now(),
-            };
-          }
+        if (res?.dataUri && res.dataUri.startsWith("data:image/")) {
+          return {
+            page: designPage.page,
+            theme: designPage.theme,
+            title: designPage.title,
+            imageDataUri: res.dataUri,
+            source: "gemini-image",
+            timestamp: Date.now(),
+          };
         }
       } catch {
         // fallback to deterministic high-res SlideBot canvas renderer
@@ -2790,12 +2719,11 @@ export async function refineSingleSlideWithAI(
   settings: SlideBotSettings,
   planIllustrationUri?: string,
   materials: PageMaterial[] = [],
-  customApiKey?: string
+  _customApiKey?: string
 ): Promise<{
   updatedDesign: SlideBotDesignPage;
   updatedSlide: SlideBotGeneratedSlide;
 }> {
-  const apiKey = resolveApiKey(customApiKey);
   const prompt = `You are SlideBot AI in Single-Slide Fine-Tuning Mode.
 Modify ONLY what the teacher requested for Slide ${designPage.page}, keeping the rest intact.
 NEVER reveal quiz answers. ZERO emojis.
@@ -2820,7 +2748,7 @@ ${JSON.stringify({
 Teacher Fine-Tuning Request:
 ${feedback}`;
 
-  const raw = await callGeminiText(prompt, apiKey);
+  const raw = await callGeminiText(prompt);
   const parsed = raw
     ? parseJsonBlock<{
         title?: string;
@@ -2849,7 +2777,7 @@ ${feedback}`;
     settings,
     planIllustrationUri,
     materials,
-    customApiKey
+    _customApiKey
   );
 
   return { updatedDesign, updatedSlide };

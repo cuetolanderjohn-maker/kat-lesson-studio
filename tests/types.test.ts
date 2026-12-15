@@ -8,9 +8,8 @@ import {
   sampleK2SciencePlan,
   sampleK2RvePlan,
   defaultTeacherProfile,
-  getInternalGeminiKey,
-  getInternalGroqKey,
 } from "../lib/sampleData";
+import * as sampleDataModule from "../lib/sampleData";
 import type { MatatagLessonPlan, LccpLearningPlan, TeacherProfile } from "../lib/types";
 
 test("MatatagLessonPlan samples satisfy Kat's exact Grade 1 & Kinder 2 Banghay-Aralin schema", () => {
@@ -76,10 +75,7 @@ test("defaultTeacherProfile contains Kat's official school settings and hides AP
   assert.strictEqual(profile.geminiApiKey, undefined);
   assert.strictEqual(profile.groqApiKey, undefined);
 
-  const geminiKey = getInternalGeminiKey();
-  assert.strictEqual(geminiKey.length, 53);
-  assert.ok(geminiKey.startsWith("AQ."));
-
-  const groqKey = getInternalGroqKey();
-  assert.strictEqual(groqKey.length, 56);
+  // Security regression check: no hardcoded API key helpers exist in frontend sampleData
+  assert.strictEqual("getInternalGeminiKey" in sampleDataModule, false);
+  assert.strictEqual("getInternalGroqKey" in sampleDataModule, false);
 });

@@ -1,5 +1,5 @@
 import type { LessonPlan } from "./types";
-import { getInternalGeminiKey } from "./sampleData";
+import { postBackendJson } from "./apiClient";
 
 /**
  * 100% Wordless Real-Time Lesson & Story Image Generator (All 5 Subjects)
@@ -312,17 +312,10 @@ export function buildBlinkshotPromptFromPlan(plan: LessonPlan): string {
  */
 export async function synthesizeVisualOnlyPromptWithGemini(
   plan: LessonPlan,
-  customGeminiKey?: string,
+  _customGeminiKey?: string,
   variationSeed?: number
 ): Promise<string> {
   const fallback = buildBlinkshotPromptFromPlan(plan);
-  const envKey =
-    typeof process !== "undefined"
-      ? process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY
-      : undefined;
-  const apiKey = (customGeminiKey || envKey || getInternalGeminiKey() || "").trim();
-  if (!apiKey) return fallback;
-
   const ctx = extractBlinkshotLessonContext(plan);
   const framingAngles = [
     "Show children front-facing looking cheerful and engaged.",
@@ -349,35 +342,22 @@ STRICT RULES:
 - Keep the scene cheerful, bright, grounded, and easy to illustrate — NEVER abstract or surreal scenes, NEVER show a teacher holding up pictures, cards, worksheets, or charts.
 - NEVER include quotation marks, titles, lesson numbers, digits, words, letters, signs, posters, banners, labels, boards, chalkboards, or open books with writing.`;
 
-  for (const model of GEMINI_SCENE_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(8000),
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: typeof variationSeed === "number" ? 0.65 : 0.35,
-              maxOutputTokens: 90,
-            },
-          }),
-        }
-      );
-      if (!res.ok) continue;
-      const data = await res.json();
-      const rawText = (data?.candidates?.[0]?.content?.parts || [])
-        .map((p: { text?: string }) => p.text || "")
-        .join(" ")
-        .trim();
-      if (rawText.length > 20) {
-        return sanitizeToWordlessVisualPrompt(rawText);
-      }
-    } catch {
-      // try next fast text model
+  try {
+    const data = await postBackendJson<{ text?: string }>(
+      "/api/ai/scene-prompt",
+      {
+        prompt,
+        temperature: typeof variationSeed === "number" ? 0.65 : 0.35,
+        maxOutputTokens: 90,
+      },
+      10_000
+    );
+    const rawText = (data?.text || "").trim();
+    if (rawText.length > 20) {
+      return sanitizeToWordlessVisualPrompt(rawText);
     }
+  } catch {
+    // Fall back deterministically offline when backend proxy is unreachable
   }
 
   return fallback;

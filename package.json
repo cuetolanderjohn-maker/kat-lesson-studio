@@ -6,6 +6,7 @@
   "scripts": {
     "predev": "node scripts/prepare-pwa.js dev",
     "dev": "next dev",
+    "dev:api": "tsx backend/local-server.ts",
     "prebuild": "node scripts/prepare-pwa.js prod",
     "build": "next build",
     "build:native": "node scripts/build-native.js",

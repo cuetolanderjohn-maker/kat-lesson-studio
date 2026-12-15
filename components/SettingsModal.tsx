@@ -72,10 +72,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <ShieldCheck className="w-4 h-4 text-butter-600 shrink-0 mt-0.5" />
             <div>
               <span className="font-semibold block">
-                Built-In Multimodal Vision &amp; Illustration AI Ready
+                Secured Backend AI Proxy Enabled
               </span>
               <span className="text-[11px] text-espresso-700 mt-0.5 block">
-                The attached API scanner and 2D storybook image generator are pre-configured automatically with zero extra API key setup needed.
+                AI credentials are kept strictly on the backend server and never embedded in the browser or mobile app bundle.
               </span>
             </div>
           </div>

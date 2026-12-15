@@ -1,15 +1,11 @@
-const CACHE_NAME = "kat-studio-shell-v1";
+const CACHE_NAME = "kat-studio-shell-v2";
 
 const NETWORK_ONLY_HOSTS = [
-  "api.groq.com",
-  "generativelanguage.googleapis.com",
-  "openrouter.ai",
-  "api.mistral.ai",
-  "api.puter.com",
-  "js.puter.com",
-  "stablehorde.net",
+  "workers.dev",
+  "vercel.app",
+  "hf.space",
+  "pollinations.ai",
   "aihorde.net",
-  "picsum.photos",
 ];
 
 self.addEventListener("install", (event) => {

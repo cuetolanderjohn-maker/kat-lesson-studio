@@ -1,8 +1,42 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Camera, X, Image as ImageIcon, ZoomIn, FileText, Plus } from "lucide-react";
+import { Camera, X, Image as ImageIcon, ZoomIn, FileText, Plus, AlertCircle } from "lucide-react";
 import type { ImageInput } from "@/lib/types";
+
+const MAX_UPLOAD_PAGES = 10;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB raw photo limit before compression
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
+const ALLOWED_IMAGE_EXTS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".heic",
+  ".heif",
+]);
+
+function validateImageFile(file: File): string | null {
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return `"${file.name}" is too large (max 10 MB per photo).`;
+  }
+  const type = (file.type || "").toLowerCase();
+  const extMatch = file.name.toLowerCase().match(/\.[^.]+$/);
+  const ext = extMatch ? extMatch[0] : "";
+  const typeValid = type ? ALLOWED_IMAGE_TYPES.has(type) : false;
+  const extValid = ext ? ALLOWED_IMAGE_EXTS.has(ext) : false;
+  if (!typeValid && !extValid) {
+    return `"${file.name}" is not a supported image format (JPG, PNG, WEBP, HEIC).`;
+  }
+  return null;
+}
 
 interface ImageUploaderProps {
   images: ImageInput[];
@@ -18,6 +52,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   onSwitchToText,
 }) => {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
@@ -78,7 +113,35 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   const processFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
-    const newImages = Array.from(files).map((file) => compressImage(file));
+    setUploadNotice(null);
+    const remainingSlots = Math.max(0, MAX_UPLOAD_PAGES - images.length);
+    if (remainingSlots === 0) {
+      setUploadNotice(`Maximum ${MAX_UPLOAD_PAGES} textbook pages reached. Remove a page to add another.`);
+      return;
+    }
+
+    const acceptedFiles: File[] = [];
+    const warnings: string[] = [];
+
+    for (const file of Array.from(files)) {
+      if (acceptedFiles.length >= remainingSlots) {
+        warnings.push(`Only the first ${MAX_UPLOAD_PAGES} pages were kept.`);
+        break;
+      }
+      const err = validateImageFile(file);
+      if (err) {
+        warnings.push(err);
+      } else {
+        acceptedFiles.push(file);
+      }
+    }
+
+    if (warnings.length > 0) {
+      setUploadNotice(warnings[0]);
+    }
+    if (acceptedFiles.length === 0) return;
+
+    const newImages = acceptedFiles.map((file) => compressImage(file));
 
     Promise.all(newImages)
       .then((loaded) => {
@@ -101,21 +164,37 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
         multiple
         className="hidden"
-        onChange={(e) => processFiles(e.target.files)}
+        onChange={(e) => {
+          processFiles(e.target.files);
+          e.target.value = "";
+        }}
         disabled={disabled}
       />
       <input
         ref={cameraInputRef}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
         capture="environment"
         className="hidden"
-        onChange={(e) => processFiles(e.target.files)}
+        onChange={(e) => {
+          processFiles(e.target.files);
+          e.target.value = "";
+        }}
         disabled={disabled}
       />
+
+      {uploadNotice && (
+        <div
+          role="alert"
+          className="mb-3 flex items-center gap-2 rounded-2xl bg-blush-100 border border-blush-200 px-3.5 py-2 text-xs text-espresso-900"
+        >
+          <AlertCircle className="w-4 h-4 text-espresso-800 shrink-0" />
+          <span>{uploadNotice}</span>
+        </div>
+      )}
 
       {images.length === 0 ? (
         <div className="flex flex-col items-center text-center py-3 space-y-4">

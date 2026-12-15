@@ -1,0 +1,18 @@
+name = "kat-lesson-studio-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-15"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[vars]
+# Comma-separated extra allowed origins (GitHub Pages, Capacitor iOS/Android, and localhost are built-in)
+ALLOWED_ORIGINS = "https://cuetolanderjohn-maker.github.io"
+
+# Set secrets securely using Wrangler CLI or Cloudflare Dashboard (NEVER commit real keys here):
+#   npx wrangler secret put GEMINI_API_KEY
+#   npx wrangler secret put GROQ_API_KEY
+#   npx wrangler secret put APP_ACCESS_KEY   # Optional Studio Access PIN

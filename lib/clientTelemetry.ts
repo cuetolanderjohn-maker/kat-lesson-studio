@@ -1,7 +1,10 @@
 /**
- * Client-Side Telemetry Dispatcher for Grafana Loki NoSQL Logging
- * Sends background telemetry to /api/telemetry/log -> Loki /loki/api/v1/push
+ * Client-Side Telemetry Dispatcher
+ * Sends minimal, sanitized telemetry to the backend proxy (/api/telemetry/log)
+ * ONLY when a backend is configured. Never leaks query strings, API keys, or PII.
  */
+
+import { buildApiUrl, isBackendProxyLikelyConfigured } from "./apiClient";
 
 export function reportTelemetry(
   level: "info" | "warn" | "error",
@@ -11,31 +14,29 @@ export function reportTelemetry(
 ) {
   try {
     if (typeof window === "undefined") return;
+    if (!isBackendProxyLikelyConfigured()) return;
 
     const payload = JSON.stringify({
       level,
-      message,
-      traceId: traceId || `browser-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      message: String(message || "").slice(0, 300),
+      traceId:
+        traceId ||
+        `browser-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       data: {
-        ...data,
-        url: window.location.href,
-        screen: `${window.innerWidth}x${window.innerHeight}`,
+        ...(data || {}),
+        path: window.location.pathname,
       },
     });
 
-    if (navigator.sendBeacon) {
-      const blob = new Blob([payload], { type: "application/json" });
-      navigator.sendBeacon("/api/telemetry/log", blob);
-    } else {
-      void fetch("/api/telemetry/log", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-        keepalive: true,
-      }).catch(() => {
-        // Silent catch: telemetry should never break UI
-      });
-    }
+    const endpoint = buildApiUrl("/api/telemetry/log");
+    void fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {
+      // Silent catch: telemetry should never break UI
+    });
   } catch {
     // Non-blocking telemetry
   }

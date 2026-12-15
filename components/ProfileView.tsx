@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Check, ShieldCheck, User, School } from "lucide-react";
+import { Check, ShieldCheck, User, School, KeyRound } from "lucide-react";
 import type { TeacherProfile } from "@/lib/types";
+import { getStudioAccessCode, setStudioAccessCode } from "@/lib/apiClient";
 import { InstallPromptCard } from "./InstallPromptCard";
 import { KatSealLogo } from "./KatSealLogo";
 
@@ -20,14 +21,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenWelcome,
 }) => {
   const [formData, setFormData] = useState<TeacherProfile>(profile);
+  const [accessCode, setAccessCode] = useState<string>("");
   const [savedBanner, setSavedBanner] = useState(false);
 
   useEffect(() => {
     setFormData(profile);
+    setAccessCode(getStudioAccessCode());
   }, [profile]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setStudioAccessCode(accessCode);
     onSaveProfile(formData);
     setSavedBanner(true);
     setTimeout(() => setSavedBanner(false), 1800);
@@ -211,9 +215,27 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           />
         </label>
 
+        <div className="space-y-2.5 pt-2 border-t border-borderMuted">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-espresso-700">
+            <KeyRound className="w-4 h-4 text-butter-600" />
+            <span>Studio Access Code (Optional)</span>
+          </div>
+          <input
+            type="password"
+            autoComplete="off"
+            value={accessCode}
+            onChange={(e) => setAccessCode(e.target.value)}
+            placeholder="Only needed if your backend requires a Studio PIN"
+            className="w-full text-sm px-3.5 py-2.5 rounded-2xl bg-canvas border border-borderMuted min-h-[44px]"
+          />
+          <p className="text-[11px] text-espresso-600">
+            Stored only for this session (never saved to localStorage). All AI API keys stay hidden on the backend server.
+          </p>
+        </div>
+
         <div className="p-3.5 rounded-2xl bg-butter-50 border border-borderMuted flex items-center gap-2.5 text-xs text-espresso-800">
           <ShieldCheck className="w-4 h-4 text-butter-600 shrink-0" />
-          <span>Built-in AI scanner and storybook art are pre-configured.</span>
+          <span>API keys are hidden server-side behind the secured backend proxy.</span>
         </div>
 
         <button

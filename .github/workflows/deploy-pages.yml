@@ -1,0 +1,55 @@
+name: Deploy Web PWA to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy-gh-pages:
+    name: Build & Deploy Hardened Web PWA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run security & unit tests
+        run: npm test
+
+      - name: Build static web export
+        env:
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || 'https://kat-lesson-studio-api.kat-lesson-studio.workers.dev' }}
+        run: |
+          npm run build
+          touch out/.nojekyll
+
+      - name: Verify zero API secrets leaked into out/ bundle
+        run: |
+          if grep -rnE "generativelanguage\.googleapis\.com|api\.groq\.com|js\.puter\.com|_GM_BYTES|_GQ_BYTES|AIza[0-9A-Za-z_-]{20,}|gsk_[0-9A-Za-z_-]{20,}" out/; then
+            echo "ERROR: Secret or direct AI endpoint leaked into frontend bundle!"
+            exit 1
+          fi
+          echo "Verified: 0 secrets or direct AI provider endpoints in out/"
+
+      - name: Push out/ to gh-pages branch
+        run: |
+          cd out
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "deploy: update secured Kat's Studio PWA"
+          git branch -M gh-pages
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages
