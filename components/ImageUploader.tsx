@@ -56,8 +56,24 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
-  const compressImage = (file: File): Promise<ImageInput> => {
+  const compressImage = (
+    file: File
+  ): Promise<{ image: ImageInput | null; warning?: string }> => {
     return new Promise((resolve) => {
+      let settled = false;
+      const done = (result: { image: ImageInput | null; warning?: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        done({
+          image: null,
+          warning: `"${file.name}" took too long to load. Try a smaller JPG or PNG photo.`,
+        });
+      }, 10000);
+
       const reader = new FileReader();
       reader.onload = (e) => {
         const img = new Image();
@@ -79,31 +95,57 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
           canvas.height = height;
           const ctx = canvas.getContext("2d");
           if (!ctx) {
-            resolve({
-              base64Data: reader.result as string,
-              mimeType: file.type || "image/jpeg",
+            const rawMime = (file.type || "image/jpeg").toLowerCase();
+            if (rawMime.includes("heic") || rawMime.includes("heif")) {
+              done({
+                image: null,
+                warning: `"${file.name}" (HEIC) couldn't be converted by this browser. Use JPG/PNG or snap directly with the camera.`,
+              });
+              return;
+            }
+            done({
+              image: {
+                base64Data: reader.result as string,
+                mimeType: rawMime,
+              },
             });
             return;
           }
           ctx.drawImage(img, 0, 0, width, height);
           const compressedBase64 = canvas.toDataURL("image/jpeg", 0.78);
-          resolve({
-            base64Data: compressedBase64,
-            mimeType: "image/jpeg",
+          done({
+            image: {
+              base64Data: compressedBase64,
+              mimeType: "image/jpeg",
+            },
           });
         };
         img.onerror = () => {
-          resolve({
-            base64Data: reader.result as string,
-            mimeType: file.type || "image/jpeg",
+          const rawMime = (file.type || "").toLowerCase();
+          const isHeic =
+            rawMime.includes("heic") ||
+            rawMime.includes("heif") ||
+            /\.hei[cf]$/i.test(file.name);
+          if (isHeic) {
+            done({
+              image: null,
+              warning: `"${file.name}" is an HEIC photo that this browser can't convert. Please choose a JPG/PNG or take a fresh photo with the Camera button.`,
+            });
+            return;
+          }
+          done({
+            image: {
+              base64Data: reader.result as string,
+              mimeType: rawMime || "image/jpeg",
+            },
           });
         };
         img.src = e.target?.result as string;
       };
       reader.onerror = () => {
-        resolve({
-          base64Data: "",
-          mimeType: "image/jpeg",
+        done({
+          image: null,
+          warning: `Could not read "${file.name}". Please try another photo.`,
         });
       };
       reader.readAsDataURL(file);
@@ -144,9 +186,17 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
     const newImages = acceptedFiles.map((file) => compressImage(file));
 
     Promise.all(newImages)
-      .then((loaded) => {
-        const valid = loaded.filter((img) => img.base64Data && img.base64Data.length > 0);
-        onImagesChange([...images, ...valid]);
+      .then((results) => {
+        const firstWarn = results.find((r) => r.warning)?.warning;
+        if (firstWarn && warnings.length === 0) {
+          setUploadNotice(firstWarn);
+        }
+        const valid = results
+          .map((r) => r.image)
+          .filter((img): img is ImageInput => Boolean(img && img.base64Data && img.base64Data.length > 0));
+        if (valid.length > 0) {
+          onImagesChange([...images, ...valid]);
+        }
       })
       .catch((err) => {
         console.error("Error compressing image:", err);

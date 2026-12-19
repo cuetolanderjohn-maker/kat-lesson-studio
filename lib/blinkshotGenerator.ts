@@ -1,5 +1,5 @@
 import type { LessonPlan } from "./types";
-import { postBackendJson } from "./apiClient";
+import { createTimeoutSignal, postBackendJson } from "./apiClient";
 
 /**
  * 100% Wordless Real-Time Lesson & Story Image Generator (All 5 Subjects)
@@ -483,12 +483,12 @@ async function generateViaHuggingFaceSpacePool(
 
   const spaceConfigs: Array<{ url: string; data: unknown[] }> = [
     {
-      url: "https://black-forest-labs-flux-1-schnell.hf.space",
-      data: [effectivePrompt, safeSeed, false, width, height, steps],
-    },
-    {
       url: "https://multimodalart-flux-1-merged.hf.space",
       data: [effectivePrompt, safeSeed, false, width, height, 3.5, 6],
+    },
+    {
+      url: "https://black-forest-labs-flux-1-schnell.hf.space",
+      data: [effectivePrompt, safeSeed, false, width, height, steps],
     },
     {
       url: "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space",
@@ -507,23 +507,33 @@ async function generateViaHuggingFaceSpacePool(
 
   for (const space of spaceConfigs) {
     try {
-      const callRes = await fetch(`${space.url}/gradio_api/call/infer`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(18000),
-        body: JSON.stringify({ data: space.data }),
-      });
+      const postTimeout = createTimeoutSignal(10000);
+      let callRes: Response;
+      try {
+        callRes = await fetch(`${space.url}/gradio_api/call/infer`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: postTimeout.signal,
+          body: JSON.stringify({ data: space.data }),
+        });
+      } finally {
+        postTimeout.cleanup();
+      }
       if (!callRes.ok) continue;
 
       const callJson = (await callRes.json()) as { event_id?: string };
       if (!callJson?.event_id) continue;
 
-      const sseRes = await fetch(
-        `${space.url}/gradio_api/call/infer/${callJson.event_id}`,
-        {
-          signal: AbortSignal.timeout(18000),
-        }
-      );
+      const sseTimeout = createTimeoutSignal(15000);
+      let sseRes: Response;
+      try {
+        sseRes = await fetch(
+          `${space.url}/gradio_api/call/infer/${callJson.event_id}`,
+          { signal: sseTimeout.signal }
+        );
+      } finally {
+        sseTimeout.cleanup();
+      }
       if (!sseRes.ok) continue;
 
       const sseText = await sseRes.text();
@@ -562,9 +572,13 @@ async function generateViaHuggingFaceSpacePool(
 
       if (!imageUrl) continue;
 
-      const imgRes = await fetch(imageUrl, {
-        signal: AbortSignal.timeout(15000),
-      });
+      const imgTimeout = createTimeoutSignal(10000);
+      let imgRes: Response;
+      try {
+        imgRes = await fetch(imageUrl, { signal: imgTimeout.signal });
+      } finally {
+        imgTimeout.cleanup();
+      }
       if (!imgRes.ok) continue;
 
       const blob = await imgRes.blob();
@@ -661,9 +675,13 @@ async function generateViaPollinations(
       const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(
         cleanPrompt
       )}?model=${attempt.model}&width=${width}&height=${height}&nologo=true&safe=true&seed=${attempt.seed}`;
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(22000),
-      });
+      const t = createTimeoutSignal(10000);
+      let res: Response;
+      try {
+        res = await fetch(url, { signal: t.signal });
+      } finally {
+        t.cleanup();
+      }
       if (!res.ok) continue;
 
       const contentType = (res.headers.get("content-type") || "").toLowerCase();
@@ -708,7 +726,7 @@ async function generateViaAiHorde(
       height: 384,
       steps: 18,
       cfg_scale: 7,
-      maxPolls: 4,
+      maxPolls: 2,
     },
   ];
 
@@ -716,28 +734,34 @@ async function generateViaAiHorde(
 
   for (const cfg of candidateConfigs) {
     try {
-      const startRes = await fetch("https://aihorde.net/api/v2/generate/async", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: "0000000000",
-          "Client-Agent": "KathrynnLessonPlanMaker:1.0:web",
-        },
-        signal: AbortSignal.timeout(12000),
-        body: JSON.stringify({
-          prompt: hordePrompt,
-          models: cfg.models,
-          params: {
-            seed: String(Math.abs(Math.floor(seed))),
-            width: cfg.width,
-            height: cfg.height,
-            steps: cfg.steps,
-            cfg_scale: cfg.cfg_scale,
-            n: 1,
+      const startTimeout = createTimeoutSignal(8000);
+      let startRes: Response;
+      try {
+        startRes = await fetch("https://aihorde.net/api/v2/generate/async", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            apikey: "0000000000",
+            "Client-Agent": "KathrynnLessonPlanMaker:1.0:web",
           },
-          r2: true,
-        }),
-      });
+          signal: startTimeout.signal,
+          body: JSON.stringify({
+            prompt: hordePrompt,
+            models: cfg.models,
+            params: {
+              seed: String(Math.abs(Math.floor(seed))),
+              width: cfg.width,
+              height: cfg.height,
+              steps: cfg.steps,
+              cfg_scale: cfg.cfg_scale,
+              n: 1,
+            },
+            r2: true,
+          }),
+        });
+      } finally {
+        startTimeout.cleanup();
+      }
       if (!startRes.ok) continue;
 
       const startData = (await startRes.json()) as { id?: string };
@@ -745,15 +769,21 @@ async function generateViaAiHorde(
 
       for (let attempt = 0; attempt < cfg.maxPolls; attempt++) {
         await sleep(3400);
-        const statusRes = await fetch(
-          `https://aihorde.net/api/v2/generate/status/${startData.id}`,
-          {
-            headers: {
-              "Client-Agent": "KathrynnLessonPlanMaker:1.0:web",
-            },
-            signal: AbortSignal.timeout(8000),
-          }
-        );
+        const statusTimeout = createTimeoutSignal(6000);
+        let statusRes: Response;
+        try {
+          statusRes = await fetch(
+            `https://aihorde.net/api/v2/generate/status/${startData.id}`,
+            {
+              headers: {
+                "Client-Agent": "KathrynnLessonPlanMaker:1.0:web",
+              },
+              signal: statusTimeout.signal,
+            }
+          );
+        } finally {
+          statusTimeout.cleanup();
+        }
         if (!statusRes.ok) continue;
 
         const statusData = (await statusRes.json()) as {
@@ -777,9 +807,13 @@ async function generateViaAiHorde(
         if (statusData.done && statusData.generations?.[0]?.img) {
           const imgField = statusData.generations[0].img;
           if (imgField.startsWith("http")) {
-            const r = await fetch(imgField, {
-              signal: AbortSignal.timeout(15000),
-            });
+            const imgTimeout = createTimeoutSignal(10000);
+            let r: Response;
+            try {
+              r = await fetch(imgField, { signal: imgTimeout.signal });
+            } finally {
+              imgTimeout.cleanup();
+            }
             if (!r.ok) break;
             return await blobToJpegDataUri(await r.blob());
           } else {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "kat-studio-shell-v3";
+const CACHE_NAME = "kat-studio-shell-v4";
 
 const NETWORK_ONLY_HOSTS = [
   "workers.dev",

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { WelcomeView } from "@/components/WelcomeView";
 import { SelectorBar } from "@/components/SelectorBar";
 import { ImageUploader } from "@/components/ImageUploader";
@@ -98,6 +98,7 @@ export default function HomePage() {
 
   // Generated Plan
   const [currentPlan, setCurrentPlan] = useState<LessonPlan | null>(null);
+  const activePlanIdRef = useRef<string | null>(null);
 
   // Auto-enter Studio when launched from Home Screen or APK/IPA
   useEffect(() => {
@@ -238,14 +239,15 @@ export default function HomePage() {
     }
   };
 
-  const handleSavePlanToHistory = (plan: LessonPlan) => {
+  const handleSavePlanToHistory = (plan: LessonPlan): string => {
     const topic =
       plan.templateType === "matatag"
         ? plan.subjectMatter.paksa
         : plan.subjectMatter.lesson;
 
+    const newId = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newItem: HistoryItem = {
-      id: Date.now().toString(),
+      id: newId,
       timestamp: Date.now(),
       plan,
       subject: plan.subject,
@@ -253,13 +255,82 @@ export default function HomePage() {
       topic: topic || "Lesson Plan",
     };
 
-    const updated = [newItem, ...historyItems.slice(0, 24)];
-    setHistoryItems(updated);
-    try {
-      localStorage.setItem("kat_plan_history", JSON.stringify(updated));
-    } catch (e) {
-      console.error("Failed to save history:", e);
-    }
+    activePlanIdRef.current = newId;
+    setHistoryItems((prev) => {
+      const updated = [newItem, ...prev.slice(0, 24)];
+      try {
+        localStorage.setItem("kat_plan_history", JSON.stringify(updated));
+      } catch (e) {
+        console.error("Failed to save history:", e);
+      }
+      return updated;
+    });
+    return newId;
+  };
+
+  /**
+   * Generates the storybook illustration asynchronously AFTER the Lesson Plan is already open,
+   * so Kat never waits on slow third-party image queues to see or edit her finished plan.
+   */
+  const attachIllustrationInBackground = (
+    plan: LessonPlan,
+    planId: string,
+    sourceImages: ImageInput[],
+    activeProfile: TeacherProfile
+  ) => {
+    void (async () => {
+      try {
+        const blinkCtx = extractBlinkshotLessonContext(plan);
+        const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
+          plan,
+          activeProfile.geminiApiKey
+        );
+        const illustrationUrl = await generateUniqueLessonIllustration(plan, sourceImages, {
+          forceNewGeneration: true,
+          geminiApiKey: activeProfile.geminiApiKey,
+          customPrompt: blinkPrompt,
+          isManualPromptEdit: true,
+        });
+        if (!illustrationUrl) return;
+
+        if (activePlanIdRef.current === planId) {
+          setCurrentPlan((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  blinkshotPrompt: blinkPrompt,
+                  illustrationCaption: prev.illustrationCaption || blinkCtx.caption,
+                  generatedIllustrationUrl: illustrationUrl,
+                }
+              : prev
+          );
+        }
+
+        setHistoryItems((prev) => {
+          const updated = prev.map((item) =>
+            item.id === planId
+              ? {
+                  ...item,
+                  plan: {
+                    ...item.plan,
+                    blinkshotPrompt: blinkPrompt,
+                    illustrationCaption: item.plan.illustrationCaption || blinkCtx.caption,
+                    generatedIllustrationUrl: illustrationUrl,
+                  },
+                }
+              : item
+          );
+          try {
+            localStorage.setItem("kat_plan_history", JSON.stringify(updated));
+          } catch {
+            // ignore storage quota
+          }
+          return updated;
+        });
+      } catch (illErr) {
+        console.warn("Background illustration generation warning:", illErr);
+      }
+    })();
   };
 
   const handleDeleteHistoryItem = (id: string) => {
@@ -350,7 +421,7 @@ export default function HomePage() {
 
     setIsGenerating(true);
     try {
-      let plan = generatePlanFromExtractedText(
+      const basePlan = generatePlanFromExtractedText(
         sourceLearned,
         {
           gradeLevel,
@@ -363,32 +434,17 @@ export default function HomePage() {
         profile
       );
 
-      const blinkCtx = extractBlinkshotLessonContext(plan);
-      setProgressStatus("Creating storybook illustration...");
-      try {
-        const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
-          plan,
-          profile.geminiApiKey
-        );
-        const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
-          forceNewGeneration: true,
-          geminiApiKey: profile.geminiApiKey,
-          customPrompt: blinkPrompt,
-          isManualPromptEdit: true,
-        });
-        plan = {
-          ...plan,
-          blinkshotPrompt: blinkPrompt,
-          illustrationCaption: blinkCtx.caption,
-          generatedIllustrationUrl: illustrationUrl || undefined,
-        };
-      } catch (illErr) {
-        console.warn("Illustration generation warning:", illErr);
-      }
+      const blinkCtx = extractBlinkshotLessonContext(basePlan);
+      const initialPlan: LessonPlan = {
+        ...basePlan,
+        illustrationCaption: blinkCtx.caption,
+      };
 
-      setCurrentPlan(plan);
-      handleSavePlanToHistory(plan);
+      setCurrentPlan(initialPlan);
+      const savedId = handleSavePlanToHistory(initialPlan);
       setActiveTab("plan");
+
+      attachIllustrationInBackground(initialPlan, savedId, images, profile);
     } catch (err: unknown) {
       console.error("Plan generation error:", err);
       setErrorMessage("Failed to assemble official lesson plan.");
@@ -455,8 +511,10 @@ export default function HomePage() {
           profile: activeProfile,
         });
       } catch (cloudErr: unknown) {
+        const cloudReason =
+          cloudErr instanceof Error ? cloudErr.message.slice(0, 140) : "Connection error";
         console.warn(`[Client AI] Cloud execution fell back to offline OCR:`, cloudErr);
-        setProgressStatus("Using offline textbook reader...");
+        setProgressStatus("Cloud busy — switching to offline textbook reader...");
         const learned = await handleAnalyzeImages();
         if (learned) {
           plan = generatePlanFromExtractedText(
@@ -472,7 +530,7 @@ export default function HomePage() {
             activeProfile
           );
           setScanWarning(
-            "Generated using offline textbook mode because cloud AI was busy or offline."
+            `Generated with offline textbook reader because Cloud AI failed (${cloudReason}).`
           );
         } else {
           throw cloudErr;
@@ -483,27 +541,10 @@ export default function HomePage() {
       clearTimeout(timer2);
 
       const blinkCtx = extractBlinkshotLessonContext(plan);
-      setProgressStatus("Adding storybook illustration...");
-      try {
-        const blinkPrompt = await synthesizeVisualOnlyPromptWithGemini(
-          plan,
-          activeProfile.geminiApiKey
-        );
-        const illustrationUrl = await generateUniqueLessonIllustration(plan, images, {
-          forceNewGeneration: true,
-          geminiApiKey: activeProfile.geminiApiKey,
-          customPrompt: blinkPrompt,
-          isManualPromptEdit: true,
-        });
-        plan = {
-          ...plan,
-          blinkshotPrompt: blinkPrompt,
-          illustrationCaption: blinkCtx.caption,
-          generatedIllustrationUrl: illustrationUrl || undefined,
-        };
-      } catch (illErr) {
-        console.warn("Illustration generation warning:", illErr);
-      }
+      const initialPlan: LessonPlan = {
+        ...plan,
+        illustrationCaption: blinkCtx.caption,
+      };
 
       reportTelemetry(
         "info",
@@ -511,14 +552,16 @@ export default function HomePage() {
         {
           provider: activeProfile.aiProvider,
           durationMs: Date.now() - callStartTime,
-          templateType: plan.templateType,
+          templateType: initialPlan.templateType,
         },
         traceId
       );
 
-      setCurrentPlan(plan);
-      handleSavePlanToHistory(plan);
+      setCurrentPlan(initialPlan);
+      const savedId = handleSavePlanToHistory(initialPlan);
       setActiveTab("plan");
+
+      attachIllustrationInBackground(initialPlan, savedId, images, activeProfile);
     } catch (err: unknown) {
       clearTimeout(timer1);
       clearTimeout(timer2);

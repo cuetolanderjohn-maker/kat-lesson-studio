@@ -9,6 +9,24 @@ const SESSION_ACCESS_CODE_KEY = "kat_studio_access_code";
 export const DEFAULT_BACKEND_API_BASE_URL =
   "https://kat-lesson-studio-api.kat-lesson-studio.workers.dev";
 
+/**
+ * Cross-browser timeout AbortSignal helper (works on older iOS/iPadOS Safari < 16.4
+ * where AbortSignal.timeout is undefined).
+ */
+export function createTimeoutSignal(timeoutMs: number): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s`));
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => clearTimeout(timer),
+  };
+}
+
 export function getApiBaseUrl(): string {
   const configured =
     typeof process !== "undefined"
@@ -19,26 +37,23 @@ export function getApiBaseUrl(): string {
     return configured;
   }
 
-  // On localhost dev, default to the local backend proxy if running on Next dev port
   if (typeof window !== "undefined") {
-    const { hostname, port } = window.location;
+    const { hostname, port, protocol } = window.location;
     if (
       (hostname === "localhost" || hostname === "127.0.0.1") &&
       (port === "3000" || port === "3001")
     ) {
       return "http://127.0.0.1:8787";
     }
-    // Static GitHub Pages or Capacitor native WebView routes to the deployed Cloudflare Worker proxy
     if (
       hostname.endsWith(".github.io") ||
-      window.location.protocol === "capacitor:" ||
+      protocol === "capacitor:" ||
       hostname === "localhost"
     ) {
       return DEFAULT_BACKEND_API_BASE_URL;
     }
   }
 
-  // Same-origin (e.g. Vercel full-stack deployment hosting both frontend & /api/*)
   return "";
 }
 
@@ -49,9 +64,9 @@ export function isBackendProxyLikelyConfigured(): boolean {
   return true;
 }
 
-export function buildApiUrl(path: string): string {
+export function buildApiUrl(path: string, overrideBase?: string): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const base = getApiBaseUrl();
+  const base = (overrideBase ?? getApiBaseUrl()).replace(/\/+$/, "");
   return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 
@@ -82,6 +97,40 @@ export function setStudioAccessCode(code: string): void {
   }
 }
 
+async function fetchBackendOnce<T>(
+  url: string,
+  headers: Record<string, string>,
+  payload: Record<string, unknown>,
+  timeoutMs: number
+): Promise<T> {
+  const { signal, cleanup } = createTimeoutSignal(timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      signal,
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      let errMsg = `Backend request failed (HTTP ${res.status})`;
+      try {
+        const errJson = (await res.json()) as { error?: string };
+        if (errJson?.error && typeof errJson.error === "string") {
+          errMsg = errJson.error;
+        }
+      } catch {
+        // keep generic error message
+      }
+      throw new Error(errMsg);
+    }
+
+    return (await res.json()) as T;
+  } finally {
+    cleanup();
+  }
+}
+
 export async function postBackendJson<T>(
   path: string,
   payload: Record<string, unknown>,
@@ -102,25 +151,24 @@ export async function postBackendJson<T>(
     headers["X-Studio-Key"] = accessCode;
   }
 
-  const res = await fetch(buildApiUrl(path), {
-    method: "POST",
-    headers,
-    signal: AbortSignal.timeout(timeoutMs),
-    body: JSON.stringify(payload),
-  });
-
-  if (!res.ok) {
-    let errMsg = `Backend request failed (HTTP ${res.status})`;
-    try {
-      const errJson = (await res.json()) as { error?: string };
-      if (errJson?.error && typeof errJson.error === "string") {
-        errMsg = errJson.error;
-      }
-    } catch {
-      // keep generic error message
+  const primaryBase = getApiBaseUrl();
+  try {
+    return await fetchBackendOnce<T>(
+      buildApiUrl(path, primaryBase),
+      headers,
+      payload,
+      timeoutMs
+    );
+  } catch (err) {
+    // If local dev proxy (127.0.0.1:8787) isn't running, seamlessly fall back to deployed Worker
+    if (primaryBase === "http://127.0.0.1:8787") {
+      return await fetchBackendOnce<T>(
+        buildApiUrl(path, DEFAULT_BACKEND_API_BASE_URL),
+        headers,
+        payload,
+        timeoutMs
+      );
     }
-    throw new Error(errMsg);
+    throw err;
   }
-
-  return (await res.json()) as T;
 }

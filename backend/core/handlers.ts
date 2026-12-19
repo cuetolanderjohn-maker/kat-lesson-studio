@@ -24,22 +24,17 @@ import {
 } from "./security";
 
 export const ALLOWED_GEMINI_VISION_MODELS = [
-  "gemini-3.5-flash-lite",
   "gemini-flash-lite-latest",
-  "gemini-3.1-flash-lite",
   "gemini-3-flash-preview",
-  "gemini-3.8-flash",
-  "gemini-flash-latest",
-  "gemini-3.5-flash",
-  "gemini-3.1-pro-preview",
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash",
 ] as const;
 
 export const ALLOWED_GEMINI_TEXT_MODELS = [
-  "gemini-3.5-flash-lite",
   "gemini-flash-lite-latest",
   "gemini-3.1-flash-lite",
   "gemini-3-flash-preview",
-  "gemini-flash-latest",
+  "gemini-2.5-flash",
 ] as const;
 
 export const ALLOWED_GEMINI_IMAGE_MODELS = [
@@ -49,16 +44,13 @@ export const ALLOWED_GEMINI_IMAGE_MODELS = [
 ] as const;
 
 export const ALLOWED_GROQ_VISION_MODELS = [
-  "qwen/qwen3.8-27b",
   "meta-llama/llama-4-scout-17b-16e-instruct",
   "meta-llama/llama-4-maverick-17b-128e-instruct",
 ] as const;
 
 const FREE_CLOUD_MODELS = [
-  "nvidia/nemotron-3.5-super-vl:free",
-  "dots-studio/dots-3-note-preview:free",
   "openrouter/free",
-  "kilo-auto/free",
+  "nvidia/nemotron-3.5-super-vl:free",
 ] as const;
 
 const OPENROUTER_FREE_MODELS = [
@@ -202,7 +194,7 @@ async function callOpenAiCompatibleVisionServer(
     return fetchImpl(endpointUrl, {
       method: "POST",
       headers,
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(18_000),
       body: JSON.stringify(payload),
     });
   };
@@ -348,7 +340,7 @@ async function handleLessonPlan(
       models,
       parts,
       { responseMimeType: "application/json", temperature: 0.2 },
-      25_000,
+      18_000,
       knownSecrets,
       fetchImpl
     );
